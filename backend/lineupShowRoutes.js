@@ -1,4 +1,5 @@
 const { randomBytes } = require('crypto');
+const {MAX_MOOD_VOTES,moodPollId,moodVoterKey,moodSnapshot}=require('./lineupMood');
 const { defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,matchEvent,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,missingPhotoIds,withShowPhotos,eligibleShowPlayers,statistics,fail } = require('./lineupShowUtils');
 module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireAdmin,secret}) {
  const wrap=fn=>async(req,res)=>{res.set('Cache-Control','no-store');try{await fn(req,res);}catch(e){res.status(e.status||500).json({error:e.status?e.message:'Mannschaftskader konnte nicht verarbeitet werden. Bitte erneut versuchen.'});}};
@@ -42,7 +43,33 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   const profiles=doc?.profiles||[];
   return eligibleShowPlayers(show,people.map(p=>({...profiles.find(c=>c.playerId===String(p._id)),id:'p:'+p._id,name:p.name,inactive:p.inactive})),secret);
  }
- app.get(publicPath+'/status',wrap(async(_req,res)=>res.json(publicStatus(await latest()))));
+ // The waiting-room poll is anonymous, scoped to this publication and separate
+ // from the player/trainer login and quiz logs. Only aggregate counts go public.
+ const moodLimits=new Map();
+ function limitMood(req){
+  const key=req.ip||'unknown',now=Date.now();
+  for(const [k,v] of moodLimits)if(v.until<=now)moodLimits.delete(k);
+  let row=moodLimits.get(key);
+  if(!row){if(moodLimits.size>=10000)fail('Bitte versuche es gleich noch einmal.',429);row={until:now+60000,count:0};moodLimits.set(key,row);}
+  if(++row.count>120)fail('Bitte versuche es in einer Minute erneut.',429);
+ }
+ app.get(publicPath+'/status',wrap(async(_req,res)=>{
+  const show=await latest(),result=publicStatus(show);
+  res.json({...result,...(result.status==='scheduled'?{mood:moodSnapshot(secret,show)}:{})});
+ }));
+ app.post(publicPath+'/mood',wrap(async(req,res)=>{
+  const {pollId,voter,level}=req.body||{};
+  if(typeof voter!=='string'||!/^[a-f0-9]{32}$/.test(voter)||typeof pollId!=='string'||!/^[a-f0-9]{64}$/.test(pollId)||!Number.isInteger(level)||level<0||level>4)fail('Bitte einen Smiley auswählen.');
+  limitMood(req);
+  const show=await latest();
+  if(state(show)!=='scheduled'||moodPollId(secret,show)!==pollId)fail('Diese Abstimmung ist nicht mehr geöffnet. Bitte neu laden.',409);
+  const key=moodVoterKey(secret,show,voter),path='moodVotes.'+key;
+  // Atomic per-device upsert. A repeat vote overwrites its previous value.
+  // Limit anonymous poll size without blocking changes to existing votes.
+  const updated=await Show.findOneAndUpdate({_id:show._id,paused:{$ne:true},releaseAt:{$gt:new Date()},$or:[{[path]:{$exists:true}},{$expr:{$lt:[{$size:{$objectToArray:{$ifNull:['$moodVotes',{}]}}},MAX_MOOD_VOTES]}}]},{$set:{[path]:level},$inc:{moodRevision:1}},{new:true,runValidators:true}).select('moodVotes moodRevision releaseAt paused').lean();
+  if(!updated)fail('Abstimmung nicht mehr verfügbar. Bitte aktualisieren.',409);
+  res.json(moodSnapshot(secret,updated));
+ }));
  app.post(publicPath+'/login',wrap(async(req,res)=>{
   const show=await active(), row=limit(req);
   const parts=loginParts(req.body);

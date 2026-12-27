@@ -9,6 +9,8 @@ const schema = new Schema({
   releaseAt: { type: Date, required: true }, closeAt: { type: Date, required: true },
   paused: { type: Boolean, default: false }, hint: String,
   expiresAt: { type: Date, required: true, expires: 0 },
+  moodVotes: { type: Map, of: { type: Number, min: 0, max: 4 }, default: undefined },
+  moodRevision: { type: Number, default: 0 },
   questions: [question], players: [player], accessPlayers: [player], teams: [team],
   createdBy: String, createdAt: { type: Date, default: Date.now, index: true }
 });
