@@ -1,11 +1,17 @@
 import React,{useEffect,useState} from 'react';
-import {LineupTeams} from './LineupShow.jsx';
+import {LineupTeams,ReleaseCountdown} from './LineupShow.jsx';
 const LINK='https://squad.kopf.uk/Mannschaftskader';
 const format=v=>v?new Date(v).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Berlin'})+' Uhr':'–';
 const localValue=value=>{if(!value)return '';const d=new Date(value);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 const emptyForm={eventId:'',surface:'hall',showPhotos:true,releaseAt:'',closeAt:'',hint:'',questions:[]};
 const defaultsFor=(r,surface)=>surface==='grass'?{questions:structuredClone(r.grassDefaults||r.defaults),hint:r.grassHint||r.defaultHint}:{questions:structuredClone(r.defaults),hint:r.defaultHint};
 const today=()=>new Date().toISOString().slice(0,10);
+function ActiveRelease({active}){
+ const [now,setNow]=useState(Date.now());
+ useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(id);},[]);
+ const scheduled=!active.paused&&now<Date.parse(active.releaseAt);
+ return <><p>{active.surface==='grass'?'Draußen':'Halle'} · {active.paused?'Pausiert':scheduled?'Geplant':now>=Date.parse(active.closeAt)?'Beendet':'Freigeschaltet'} · {format(active.releaseAt)} bis {format(active.closeAt)}</p>{scheduled&&<><strong>Restzeit bis zur Freischaltung</strong><ReleaseCountdown releaseAt={active.releaseAt} now={now} compact/></>}</>;
+}
 function AttemptRows({people,show}) {
  return <div className="ls-person-list">{people.map(p=>{
   const first=p.attempts.at(-1),complete=first?.answers.length===7,viewed=p.attempts.some(a=>a.revealedAt);
@@ -53,7 +59,7 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  <button type="submit" className="btn-save-players" disabled={busy}>Trainerzugang speichern</button></form>
  {(admin.trainers||[]).map(t=><div className="ls-admin-controls" key={t.key}><strong>{t.name}</strong><span className={'ls-tag '+(t.enabled?'good':'neutral')}>{t.enabled?'Aktiv':'Deaktiviert'}</span><button type="button" className="btn-edit" disabled={busy||!t.enabled} onClick={()=>run(async()=>{const r=await call('/trainers/disable',{key:t.key});setAdmin(a=>({...a,trainers:r.trainers}));setNotice('Trainerzugang deaktiviert.');})}>Deaktivieren</button></div>)}
  </details>
- {active&&<section className="ls-admin-status"><strong>Aktuelle Veröffentlichung: {active.title}</strong><p>{active.surface==='grass'?'Draußen':'Halle'} · {active.paused?'Pausiert':Date.now()<Date.parse(active.releaseAt)?'Geplant':Date.now()>=Date.parse(active.closeAt)?'Beendet':'Freigeschaltet'} · {format(active.releaseAt)} bis {format(active.closeAt)}</p>
+ {active&&<section className="ls-admin-status"><strong>Aktuelle Veröffentlichung: {active.title}</strong><ActiveRelease active={active}/>
  <div className="ls-admin-grid"><label>Freigabe<input type="datetime-local" value={period.releaseAt} onChange={e=>setPeriod(p=>({...p,releaseAt:e.target.value}))}/></label><label>Ende<input type="datetime-local" value={period.closeAt} onChange={e=>setPeriod(p=>({...p,closeAt:e.target.value}))}/></label></div>
  <div className="ls-admin-controls"><button type="button" className="btn-edit" disabled={busy||!period.releaseAt||!period.closeAt} onClick={()=>run(async()=>{await call('/settings',{id:active.id,paused:active.paused,releaseAt:new Date(period.releaseAt).toISOString(),closeAt:new Date(period.closeAt).toISOString()});await load();setNotice('Zeitraum gespeichert.');})}>Zeitraum speichern</button><button type="button" className="btn-edit" disabled={busy} onClick={()=>run(async()=>{await call('/settings',{id:active.id,paused:!active.paused});await load();setNotice(active.paused?'Freigabe fortgesetzt.':'Veröffentlichung pausiert.');})}>{active.paused?'Fortsetzen':'Sofort pausieren'}</button></div></section>}
  <h3>Neue Show vorbereiten</h3><form onSubmit={e=>{e.preventDefault();if(active&&!window.confirm('Neue Veröffentlichung anlegen? Die aktuelle Show wird dadurch ersetzt. Ihre Auswertung bleibt erhalten.'))return;run(async()=>{const r=await call('/publish',{...form,expectedId:active?.id||'',releaseAt:new Date(form.releaseAt).toISOString(),closeAt:new Date(form.closeAt).toISOString()});await load();setPeriod({releaseAt:localValue(r.active.releaseAt),closeAt:localValue(r.active.closeAt)});setStatsId(r.active.id);setStats(null);setNotice('Show gespeichert und zum eingestellten Zeitpunkt freigegeben.');});}}>
