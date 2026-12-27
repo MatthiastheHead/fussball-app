@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {LineupTeams,ReleaseCountdown} from './LineupShow.jsx';
 import {selectPresentationEvent} from './navigation.js';
+import {moodOptions} from './lineupMoodOptions.js';
 const LINK='https://squad.kopf.uk/Mannschaftskader';
 const format=v=>v?new Date(v).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Berlin'})+' Uhr':'–';
 const localValue=value=>{if(!value)return '';const d=new Date(value);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
@@ -19,6 +20,26 @@ function AttemptRows({people,show}) {
   return <details className="ls-person" key={p.id}><summary><span className="ls-person-name">{p.name}</span>{p.inSquad===false&&<span className="ls-tag neutral">Nicht im Spielkader</span>}<span className={'ls-tag '+(!first?'neutral':viewed?'good':'warn')}>{!first?'Offen':viewed?'Aufstellung gesehen':complete?'Quiz fertig':'In Bearbeitung'}</span><span className={'ls-tag '+(!first?'neutral':first.correct===first.answers.length?'good':'warn')}>{first?first.correct+'/'+first.answers.length+' richtig':'–'}</span></summary>
   {p.attempts.map((a,i)=><div className="ls-attempt" key={i}><strong>Anmeldung: {format(a.loggedInAt)}</strong><small>{a.revealedAt?'Startaufstellung angesehen: '+format(a.revealedAt):a.teamsShownAt?'Teams angesehen: '+format(a.teamsShownAt)+' · Startaufstellung offen':'Teams noch nicht angesehen'}</small><div className="ls-answer-grid">{a.answers.map((v,j)=><div key={j} className={'ls-answer-detail '+(v===show.questions[j].correct?'good':'bad')}><strong>{j+1}. {show.questions[j].topic}</strong><span>{v===show.questions[j].correct?'✓':'✗'} {show.questions[j].options[v]}</span>{v!==show.questions[j].correct&&<small>Richtig: {show.questions[j].options[show.questions[j].correct]}</small>}<small>{format(a.answeredAt[j])}</small></div>)}</div></div>)}</details>;
  })}</div>
+}
+function MoodDashboard({mood}){
+ const counts=mood?.counts||[0,0,0,0,0],total=mood?.total||0;
+ const top=total?counts.flatMap((n,i)=>n===Math.max(...counts)?[i]:[]):[];
+ const share=total?Math.round((counts[3]+counts[4])/total*100):null;
+ return <section className="ls-admin-mood" aria-label="Spannungs-Auswertung">
+  <h4>Spannungs-Auswertung</h4>
+  <div className="ls-admin-mood-sub">Anonyme Stimmen aus dem Wartebildschirm vor der Freischaltung.</div>
+  <div className="ls-admin-mood-metrics">
+   <div><span>Abgegebene Stimmen</span><strong>{total}</strong></div>
+   <div><span>Kaum noch warten / hält es nicht mehr aus</span><strong>{share===null?'–':share+' %'}</strong></div>
+  </div>
+  <div className="ls-admin-mood-summary">{!total?'Noch keine Stimmen vorhanden.':top.length===1?<><strong>Häufigste Antwort:</strong> {moodOptions[top[0]].emoji} {moodOptions[top[0]].label}</>:'Mehrere Antworten gleichauf.'}</div>
+  <div className="ls-admin-mood-chart">{moodOptions.map((option,i)=>{
+   const count=counts[i]||0,pct=total?Math.round(count/total*100):0;
+   return <div className="ls-admin-mood-row" key={i} style={{'--mood-color':option.color}}>
+    <span className="ls-admin-mood-emoji" aria-hidden="true">{option.emoji}</span><div className="ls-admin-mood-detail"><strong>{option.label}</strong><div className="ls-admin-mood-bar" aria-hidden="true"><div style={{width:pct+'%'}}/></div></div><div className="ls-admin-mood-value"><strong>{pct} %</strong><small>{count} {count===1?'Stimme':'Stimmen'}</small></div>
+   </div>
+  })}</div>
+ </section>;
 }
 function StatsDashboard({stats}) {
  const total=stats.people.length,rows=stats.questionStats,answers=rows.reduce((n,q)=>n+q.answered,0),correct=rows.reduce((n,q)=>n+q.correct,0);
@@ -46,7 +67,7 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  async function load(){const r=await call('');setAdmin(r);return r;}
  useEffect(()=>{let mounted=true;(async()=>{try{const r=await call('');if(!mounted)return;setAdmin(r);const current=r.active;const event=selectPresentationEvent(selectable,current,initialSelection,today());const surface=event?.surface||initialSelection?.surface||'hall';setForm({eventId:event?._id||'',surface,showPhotos:current?.showPhotos!==false,releaseAt:'',closeAt:event?event.date+'T23:59':'',...defaultsFor(r,surface),...(current&&current.eventId===event?._id&&(current.surface||'hall')===surface?{hint:current.hint,questions:structuredClone(current.questions)}:{})});if(current){setPeriod({releaseAt:localValue(current.releaseAt),closeAt:localValue(current.closeAt)});setStatsId(current.id);}}catch(e){if(mounted)setError(e.message);}})();return()=>{mounted=false;};},[]);
  async function run(fn){if(busy)return;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}
- async function readStats(id){if(!id)return;const r=await call('/statistics/'+id);setStats(r);setStatsId(id);setAdmin(a=>({...a,history:a.history.map(h=>h.id===id?{...h,attemptCount:r.attemptCount}:h)}));}
+ async function readStats(id){if(!id)return;const r=await call('/statistics/'+id);setStats(r);setStatsId(id);setAdmin(a=>({...a,history:a.history.map(h=>h.id===id?{...h,attemptCount:r.attemptCount,mood:r.mood??h.mood}:h)}));}
  const selectedHistory=admin?.history?.find(h=>h.id===statsId),oldCount=admin?.history?.filter(h=>!h.isCurrent).length||0;
  const selectedAttemptCount=selectedHistory?.attemptCount??0;
  async function changeProtocol(kind){
@@ -101,14 +122,15 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  {preview&&<details className="ls-admin-question"><summary>Vorschau der Startaufstellungen mit Jokern</summary><LineupTeams teams={preview} surface={form.surface}/></details>}
  <button type="submit" className="btn-save-players" disabled={busy||!chosen||missing.length>0||form.questions.length!==7}>Show speichern und Freischaltung planen</button>
  </form>
- <hr/><h3>Anmeldeprotokoll und Quiz-Auswertung</h3><p>Die Auswertung berücksichtigt für die Trainingsschwerpunkte den jeweils ersten Versuch. Wiederholungen bleiben im Protokoll. Show- und Protokolldaten werden nach Ende 30 Tage aufbewahrt.</p>
+ <hr/><h3>Protokolle und Auswertungen</h3><p>Die Auswertung berücksichtigt für die Trainingsschwerpunkte den jeweils ersten Versuch. Wiederholungen bleiben im Protokoll. Show-, Stimmungs- und Protokolldaten werden nach Ende 30 Tage aufbewahrt.</p>
  <section className="ls-protocol-manager">
- <div className="ls-admin-grid"><label>Veröffentlichung<select value={statsId} disabled={busy} onChange={e=>{setStats(null);setStatsId(e.target.value);setProtocolNotice('');setProtocolError('');}}><option value="">Auswählen</option>{admin.history?.map(h=><option key={h.id} value={h.id}>{h.isCurrent?'Aktuell':'Alt'} · {h.surface==='grass'?'Draußen':'Halle'} · {h.title} · {format(h.releaseAt)} · {h.attemptCount??0} Anmeldung(en)</option>)}</select></label><button type="button" className="btn-edit" disabled={busy||!statsId} onClick={()=>run(()=>readStats(statsId))}>Auswertung laden</button></div>
+ <div className="ls-admin-grid"><label>Veröffentlichung<select value={statsId} disabled={busy} onChange={e=>{setStats(null);setStatsId(e.target.value);setProtocolNotice('');setProtocolError('');}}><option value="">Auswählen</option>{admin.history?.map(h=><option key={h.id} value={h.id}>{h.isCurrent?'Aktuell':'Alt'} · {h.surface==='grass'?'Draußen':'Halle'} · {h.title} · {format(h.releaseAt)} · {h.attemptCount??0} Anmeldung(en) · {h.mood?.total??0} Stimm(en)</option>)}</select></label><button type="button" className="btn-edit" disabled={busy||!statsId} onClick={()=>run(()=>readStats(statsId))}>Auswertung laden</button></div>
  {selectedHistory&&<div className="ls-protocol-status"><strong>{selectedHistory.isCurrent?'Aktuelle Veröffentlichung':'Alte Veröffentlichung'}</strong><span className={'ls-tag '+(selectedAttemptCount?'warn':'good')}>{selectedAttemptCount===0?'Protokoll leer':selectedAttemptCount+' Anmeldungen'}</span><div className="ls-admin-controls"><button type="button" className="btn-delete" disabled={busy||selectedHistory.canClear===false} onClick={()=>changeProtocol('clear')}>Protokoll leeren</button>{!selectedHistory.isCurrent&&<button type="button" className="btn-delete" disabled={busy} onClick={()=>changeProtocol('delete')}>Alte Veröffentlichung löschen</button>}</div>{selectedHistory.canClear===false&&<small>Die aktuelle Show ist freigeschaltet. Zum Leeren bitte zuerst pausieren.</small>}</div>}
  {oldCount>0&&<div className="ls-protocol-bulk"><span>{oldCount} ältere {oldCount===1?'Veröffentlichung':'Veröffentlichungen'}</span><button type="button" className="btn-delete" disabled={busy} onClick={()=>changeProtocol('old')}>Alle alten Veröffentlichungen löschen</button></div>}
  {protocolNotice&&<p className="ls-tag good ls-protocol-message" role="status">{protocolNotice}</p>}{protocolError&&<p className="login-error" role="alert">{protocolError}</p>}
  </section>
- {stats&&<StatsDashboard stats={stats}/>}
+ {selectedHistory&&<MoodDashboard mood={selectedHistory.mood}/>}
+ {stats&&<><h3>Anmeldeprotokoll und Quiz-Auswertung</h3><StatsDashboard stats={stats}/></>}
  </>}
  </section>;
 }

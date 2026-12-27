@@ -58,6 +58,18 @@ test('Sammellöschung schützt aktuelle Veröffentlichung und prüft veraltete A
  assert.deepEqual(f.shows.map(s=>s._id),[IDs[0]]);assert.deepEqual(f.attempts.map(a=>a.showId),[IDs[0]]);
  assert.equal((await f.post('/delete-old',{confirm:true,expectedCurrentId:IDs[0]})).data.deletedShows,0);
 });
+test('Historische Spannungs-Auswertung bleibt nach Protokollleeren verfügbar und verschwindet mit Veröffentlichung',async()=>{
+ const f=fixture(),voter='a'.repeat(64),voter2='b'.repeat(64);
+ f.shows[1].moodVotes={[voter]:4,[voter2]:3};f.shows[1].moodRevision=3;
+ const h=await f.history();const old=h.data.history.find(x=>x.id===IDs[1]);
+ assert.deepEqual(old.mood,{counts:[0,0,0,1,1],total:2});
+ assert.ok(!JSON.stringify(h.data).includes(voter));assert.ok(!JSON.stringify(h.data).includes(voter2));
+ assert.deepEqual(h.data.history[0].mood,{counts:[0,0,0,0,0],total:0});
+ assert.equal((await f.post('/clear/:id',{confirm:true},IDs[1])).code,200);
+ const remaining=await f.history();assert.deepEqual(remaining.data.history.find(x=>x.id===IDs[1]).mood,old.mood);
+ assert.equal((await f.post('/delete/:id',{confirm:true},IDs[1])).code,200);
+ assert.equal((await f.history()).data.history.some(x=>x.id===IDs[1]),false);
+});
 test('Unvollständige Löschung meldet Serverfehler statt Erfolg',async()=>{
  const f=fixture();f.fault();
  assert.equal((await f.post('/clear/:id',{confirm:true},IDs[1])).code,503);

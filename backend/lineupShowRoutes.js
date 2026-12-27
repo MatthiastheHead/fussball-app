@@ -1,5 +1,5 @@
 const { randomBytes } = require('crypto');
-const {MAX_MOOD_VOTES,moodPollId,moodVoterKey,moodSnapshot}=require('./lineupMood');
+const {MAX_MOOD_VOTES,moodPollId,moodVoterKey,moodSummary,moodSnapshot}=require('./lineupMood');
 const { defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,matchEvent,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,missingPhotoIds,withShowPhotos,eligibleShowPlayers,statistics,fail } = require('./lineupShowUtils');
 module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireAdmin,secret}) {
  const wrap=fn=>async(req,res)=>{res.set('Cache-Control','no-store');try{await fn(req,res);}catch(e){res.status(e.status||500).json({error:e.status?e.message:'Mannschaftskader konnte nicht verarbeitet werden. Bitte erneut versuchen.'});}};
@@ -126,11 +126,11 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   return {ok:true,deletedShows:result?.deletedCount||0,deletedAttempts:initial+extra};
  }
  app.get(adminPath,requireAdmin,wrap(async(_req,res)=>{
-  const [show,history,trainers]=await Promise.all([latest(),Show.find({}).sort({createdAt:-1,_id:-1}).select('title date releaseAt closeAt paused surface').lean(),trainerList()]);
+  const [show,history,trainers]=await Promise.all([latest(),Show.find({}).sort({createdAt:-1,_id:-1}).select('title date releaseAt closeAt paused surface moodVotes').lean(),trainerList()]);
   const ids=history.map(x=>String(x._id));
   const counts=ids.length?await Attempt.aggregate([{$match:{showId:{$in:ids}}},{$group:{_id:'$showId',count:{$sum:1}}}]):[];
   const byId=new Map(counts.map(x=>[String(x._id),x.count]));
-  res.json({active:adminView(show?await showWithPhotos(show).catch(()=>withShowPhotos(show)):null),history:history.map(x=>({id:String(x._id),title:x.title,date:x.date,surface:x.surface||'hall',releaseAt:x.releaseAt,closeAt:x.closeAt,paused:x.paused,isCurrent:String(x._id)===String(show?._id),attemptCount:byId.get(String(x._id))||0,canClear:String(x._id)!==String(show?._id)||state(x)!=='open'})),defaults:defaultQuestions,grassDefaults:grassQuestions,defaultHint:DEFAULT_HINT,grassHint:DEFAULT_GRASS_HINT,trainers});
+  res.json({active:adminView(show?await showWithPhotos(show).catch(()=>withShowPhotos(show)):null),history:history.map(x=>({id:String(x._id),title:x.title,date:x.date,surface:x.surface||'hall',releaseAt:x.releaseAt,closeAt:x.closeAt,paused:x.paused,isCurrent:String(x._id)===String(show?._id),attemptCount:byId.get(String(x._id))||0,mood:moodSummary(x),canClear:String(x._id)!==String(show?._id)||state(x)!=='open'})),defaults:defaultQuestions,grassDefaults:grassQuestions,defaultHint:DEFAULT_HINT,grassHint:DEFAULT_GRASS_HINT,trainers});
  }));
  app.post(adminPath+'/trainers',requireAdmin,wrap(async(req,res)=>{
   const fields=trainerCredential(req.body,secret);
@@ -171,7 +171,7 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   const s=await Show.findById(req.params.id).lean();if(!s)fail('Veröffentlichung nicht gefunden.',404);
   const attempts=await Attempt.find({showId:String(s._id),expiresAt:{$gt:new Date()}}).sort({loggedInAt:-1,_id:-1}).select('playerId playerName trainer trainerName loggedInAt answers answeredAt teamsShownAt revealedAt').lean();
   const current=await latest();const eligible=String(current?._id)===String(s._id)?await currentAccess(s):[];
-  res.json({show:adminView(s),attemptCount:await Attempt.countDocuments({showId:String(s._id)}),...statistics(s,attempts,eligible)});
+  res.json({show:adminView(s),mood:moodSummary(s),attemptCount:await Attempt.countDocuments({showId:String(s._id)}),...statistics(s,attempts,eligible)});
  }));
  app.post(adminPath+'/clear/:id',requireAdmin,wrap(async(req,res)=>{
   if(!validShowId(req.params.id)||req.body?.confirm!==true)fail('Bitte Löschung bestätigen.');

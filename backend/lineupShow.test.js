@@ -50,7 +50,7 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
  const records=[];
  const query=value=>({lean:async()=>value,sort(){return this;},select(){return this;},limit(){return this;}});
  const admin=(req,res,next)=>req.auth?.isAdmin?next():res.status(403).json({error:'Nur Admins'});
- const showMock=structuredClone(show);const legacyId='0123456789abcdef01234567',outsideId='abcdef0123456789abcdef01',inactiveId='abcdef0123456789abcdef02';showMock.players[1].id='p:'+legacyId;let photoQueries=0;
+ const showMock=structuredClone(show);showMock.moodVotes={['a'.repeat(64)]:4,['b'.repeat(64)]:3};const legacyId='0123456789abcdef01234567',outsideId='abcdef0123456789abcdef01',inactiveId='abcdef0123456789abcdef02';showMock.players[1].id='p:'+legacyId;let photoQueries=0;
  const liveProfiles=[{playerId:outsideId,fullName:'TestOutside Example',birthDate:'2015-04-04'},{playerId:inactiveId,birthDate:'2015-04-04'}];
  const trainerRecords=[];
  const Trainer={
@@ -87,7 +87,7 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
  const again=await invoke('POST','/login',{name:'Test0',year:'2015'});assert.equal(again.code,200);assert.notEqual(again.data.token,token);
  const coach=await invoke('POST','/login',{name:'Trainer1980'});assert.equal(coach.code,200);assert.equal(records.at(-1).trainer,true);
  const ca=await invoke('POST','/answer',{token:coach.data.token,index:0,answer:0});assert.equal(ca.code,200);
- const stat=await invoke('GET','/admin/statistics/:id',{}, {isAdmin:true},{id:showId});assert.equal(stat.data.people[0].attempts.length,2);assert.equal(stat.data.revealed,1);assert.equal(stat.data.questionStats[0].correct,1);assert.equal(stat.data.questionStats[0].answered,1);assert.equal(stat.data.participants,1);assert.equal(stat.data.trainers[0].name,'Trainer');assert.equal(stat.data.trainers[0].attempts.length,1);
+ const stat=await invoke('GET','/admin/statistics/:id',{}, {isAdmin:true},{id:showId});assert.deepEqual(stat.data.mood,{counts:[0,0,0,1,1],total:2});assert.ok(!JSON.stringify(stat.data).includes('a'.repeat(64)));assert.equal(stat.data.people[0].attempts.length,2);assert.equal(stat.data.revealed,1);assert.equal(stat.data.questionStats[0].correct,1);assert.equal(stat.data.questionStats[0].answered,1);assert.equal(stat.data.participants,1);assert.equal(stat.data.trainers[0].name,'Trainer');assert.equal(stat.data.trainers[0].attempts.length,1);
  const outside=await invoke('POST','/login',{name:'TestOutside',year:'2015'});assert.equal(outside.code,200);assert.equal(outside.data.teams,undefined);assert.equal(outside.data.rosters,undefined);assert.equal(records.at(-1).playerName,'TestOutside Example');
  assert.equal((await invoke('POST','/login',{name:'TestInactive',year:'2015'})).code,401);
  for(let i=0;i<7;i++)assert.equal((await invoke('POST','/answer',{token:outside.data.token,index:i,answer:show.questions[i].correct})).code,200);
