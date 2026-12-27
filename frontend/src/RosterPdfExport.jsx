@@ -14,6 +14,7 @@ export default function RosterPdfExport({teams,candidates,date,title,disabled=fa
   }
   return <details className="squad-disclosure roster-pdf-export">
     <summary>Spielerliste A4 (PDF)</summary>
+    <p>Fehlende Rückennummern und Geburtsdaten bleiben leer.</p>
     <div className="task-toolbar">
       <label><input type="checkbox" checked={birthDate} onChange={e=>setBirthDate(e.target.checked)}/> Geburtsdatum</label>
       <label>Trainer <input value={trainer} maxLength={70} onChange={e=>setTrainer(e.target.value)}/></label>

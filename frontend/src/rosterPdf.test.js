@@ -16,7 +16,9 @@ test('Hattorf-Format: 8/7 plus Freizeilen auf einer A4-Seite, feste Stammdaten',
  const rows=rosterRows(teams,people);
  assert.equal(rows[0][0].fullName,'Testspielerin Beispiel 0 (TW)');
  assert.equal(rows[1][2].number,'11');
- assert.throws(()=>rosterRows(teams,people.map((p,i)=>i===0?{...p,number:''}:p)),/Rückennummer/);
+ assert.equal(rosterRows(teams,people.map((p,i)=>i===0?{...p,number:'',birthDate:''}:p))[0][0].number,'');
+ assert.equal(rosterRows(teams,people.map((p,i)=>i===0?{...p,number:'',birthDate:''}:p))[0][0].birthDate,'');
+ assert.throws(()=>rosterRows(teams,people.map((p,i)=>i===0?{...p,number:'x'}:p)),/Rückennummer/);
  assert.throws(()=>rosterRows(teams,people.map((p,i)=>i===0?{...p,fullName:''}:p)),/vollständiger Name/);
 });
 test('Stammdaten-Import ordnet eindeutig zu und lässt fehlende Nummern unverändert',()=>{

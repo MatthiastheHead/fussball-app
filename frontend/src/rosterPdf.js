@@ -12,8 +12,8 @@ export function rosterRows(teams,candidates,{includeBirthDate=true}={}) {
   const result=teams.map(t=>[...t.lineup].sort((a,b)=>roles[a.role]-roles[b.role]).map(p=>{
     const person=people.get(p.personId);
     if (!person?.fullName?.trim()) missing.push(p.name+': vollständiger Name');
-    if (!/^\d{1,2}$/.test(String(person?.number??''))) missing.push(p.name+': Rückennummer');
-    if (includeBirthDate && !dateLabel(person?.birthDate)) missing.push(p.name+': Geburtsdatum');
+    if (String(person?.number??'').trim() && !/^\d{1,2}$/.test(String(person.number))) missing.push(p.name+': Rückennummer prüfen');
+    if (includeBirthDate && person?.birthDate && !dateLabel(person.birthDate)) missing.push(p.name+': Geburtsdatum prüfen');
     const marks=[p.role==='keeper'?'TW':'',t.captainId===p.personId?'K':''].filter(Boolean);
     return {...person,fullName:clean(person?.fullName)+(marks.length?' ('+marks.join(', ')+')':''),birthDate:dateLabel(person?.birthDate)};
   }));
@@ -51,7 +51,7 @@ export function createRosterPdf({teams,candidates,date,title='',trainer='Matthia
     text('VfB Werther'+(teams.length>1?' '+(i+1):''),14,y,13,'bold');
     const blankCount=teams.length===2?(i===0?1:2):1;
     const displayed=[...group,...Array(blankCount).fill(null)];
-    const body=displayed.map(p=>p?['',String(p.number),p.fullName,...(includeBirthDate?[p.birthDate]:[])]:['','','',...(includeBirthDate?['']:[])]);
+    const body=displayed.map(p=>p?['',String(p.number??''),p.fullName,...(includeBirthDate?[p.birthDate]:[])]:['','','',...(includeBirthDate?['']:[])]);
     autoTable(doc,{
       head:[['Foto','Rückennummer','Vor- und Nachname',...(includeBirthDate?['Geburtsdatum']:[])]],
       body, startY:y+3, theme:'grid',margin:{left:14,right:14,top:15,bottom:29},rowPageBreak:'avoid',
