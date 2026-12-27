@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {defaultQuestions,DEFAULT_HINT,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,digest}=require('./lineupShowUtils');
+const {defaultQuestions,DEFAULT_HINT,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,digest,trainerCredential,loginParts}=require('./lineupShowUtils');
 const Show=require('./models/LineupShow'),Attempt=require('./models/LineupAttempt');
 const secret=Buffer.from('test-only'),showId='111111111111111111111111';
 const players=Array.from({length:6},(_,i)=>({id:'p:'+i,name:'Test'+i,fullName:'Test'+i+' Example',birthDate:'2015-01-01',number:String(i+1)}));
@@ -47,6 +47,12 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
  const query=value=>({lean:async()=>value,sort(){return this;},select(){return this;},limit(){return this;}});
  const admin=(req,res,next)=>req.auth?.isAdmin?next():res.status(403).json({error:'Nur Admins'});
  const showMock={...show,_id:showId};
+ const trainerRecords=[];
+ const Trainer={
+  find:()=>query(trainerRecords),
+  findOne:f=>query(trainerRecords.find(t=>t.key===f.key&&t.enabled===f.enabled&&(!f.digest||t.digest===f.digest))),
+  updateOne:async(f,u)=>{let t=trainerRecords.find(r=>r.key===f.key);if(!t){t={key:f.key};trainerRecords.push(t);}Object.assign(t,u.$set);},
+ };
  const attempts={
   create:async d=>{const a={...d,_id:String(records.length+1)};records.push(a);return a;},
   findOne:f=>query(records.find(a=>a.showId===f.showId&&a.tokenHash===f.tokenHash)),
@@ -54,9 +60,14 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
   findById:id=>query(records.find(a=>a._id===id)),
   find:()=>query([...records].reverse()),deleteMany:async()=>{records.length=0;},
  };
- require('./lineupShowRoutes')({app,Show:{findOne:()=>query(showMock),find:()=>query([showMock]),findById:()=>query(showMock)},Attempt:attempts,Squad:{},Player:{},requireAdmin:admin,secret});
+ require('./lineupShowRoutes')({app,Show:{findOne:()=>query(showMock),find:()=>query([showMock]),findById:()=>query(showMock)},Attempt:attempts,Trainer,Squad:{},Player:{},requireAdmin:admin,secret});
  function invoke(method,path,body={},auth=null,params={}){return new Promise(resolve=>{const req={body,auth,params,ip:'example-test'},res={code:200,set(){return this;},status(c){this.code=c;return this;},json(data){resolve({code:this.code,data});}};const handlers=routes[method+' /lineup-show'+path];let pos=0;const next=()=>handlers[pos++](req,res,next);next();});}
  assert.equal((await invoke('GET','/admin')).code,403);
+ assert.equal((await invoke('POST','/admin/trainers',{name:'Trainer',year:'1980'})).code,403);
+ const setup=await invoke('POST','/admin/trainers',{name:'Trainer',year:'1980'},{isAdmin:true});
+ assert.equal(setup.code,200);assert.deepEqual(setup.data.trainers,[{key:'trainer',name:'Trainer',enabled:true}]);
+ assert.equal(JSON.stringify(setup.data).includes('1980'),false);
+ assert.equal(JSON.stringify(trainerRecords).includes('1980'),false);
  assert.equal((await invoke('GET','/admin/statistics/:id',{},null,{id:showId})).code,403);
  assert.equal((await invoke('POST','/login',{name:'Test0',year:'2014'})).code,401);
  showMock.paused=true;assert.equal((await invoke('POST','/login',{name:'Test0',year:'2015'})).code,403);showMock.paused=false;
@@ -67,5 +78,16 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
  for(let i=0;i<7;i++){const a=await invoke('POST','/answer',{token,index:i,answer:show.questions[i].correct});assert.equal(a.code,200);assert.equal(a.data.answers.length,i+1);assert.equal(a.data.teams,undefined);}
  const reveal=await invoke('POST','/reveal',{token});assert.equal(reveal.code,200);assert.equal(reveal.data.teams.length,1);assert.ok(records[0].revealedAt);
  const again=await invoke('POST','/login',{name:'Test0',year:'2015'});assert.equal(again.code,200);assert.notEqual(again.data.token,token);
- const stat=await invoke('GET','/admin/statistics/:id',{}, {isAdmin:true},{id:showId});assert.equal(stat.data.people[0].attempts.length,2);assert.equal(stat.data.revealed,1);assert.equal(stat.data.questionStats[0].correct,1);
+ const coach=await invoke('POST','/login',{name:'Trainer1980'});assert.equal(coach.code,200);assert.equal(records.at(-1).trainer,true);
+ const ca=await invoke('POST','/answer',{token:coach.data.token,index:0,answer:0});assert.equal(ca.code,200);
+ const stat=await invoke('GET','/admin/statistics/:id',{}, {isAdmin:true},{id:showId});assert.equal(stat.data.people[0].attempts.length,2);assert.equal(stat.data.revealed,1);assert.equal(stat.data.questionStats[0].correct,1);assert.equal(stat.data.questionStats[0].answered,1);assert.equal(stat.data.participants,1);assert.equal(stat.data.trainers[0].name,'Trainer');assert.equal(stat.data.trainers[0].attempts.length,1);
+ const disabled=await invoke('POST','/admin/trainers/disable',{key:'trainer'},{isAdmin:true});assert.equal(disabled.code,200);
+ assert.equal((await invoke('POST','/session',{token:coach.data.token})).code,401);
+ assert.equal((await invoke('POST','/login',{name:'Trainer',year:'1980'})).code,401);
+});
+
+test('Trainer-Codes funktionieren getrennt oder zusammen und werden ausschließlich gehasht',()=>{
+ assert.deepEqual(loginParts({name:'Trainer1980'}),{name:'Trainer',year:'1980',key:'trainer'});
+ assert.equal(trainerCredential({name:'Trainer',year:'1980'},secret).digest,trainerCredential({name:'Trainer1980'},secret).digest);
+ assert.throws(()=>trainerCredential({name:'Trainer',year:'0000'},secret));
 });

@@ -1,10 +1,12 @@
 const { randomBytes } = require('crypto');
-const { defaultQuestions,DEFAULT_HINT,digest,tokenHash,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,fail } = require('./lineupShowUtils');
-module.exports=function register({app,Show,Attempt,Squad,Player,requireAdmin,secret}) {
+const { defaultQuestions,DEFAULT_HINT,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,fail } = require('./lineupShowUtils');
+module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireAdmin,secret}) {
  const wrap=fn=>async(req,res)=>{res.set('Cache-Control','no-store');try{await fn(req,res);}catch(e){res.status(e.status||500).json({error:e.status?e.message:'Mannschaftskader konnte nicht verarbeitet werden. Bitte erneut versuchen.'});}};
  const latest=()=>Show.findOne({}).sort({createdAt:-1,_id:-1}).lean();
  const adminView=s=>s?{id:String(s._id),eventId:s.eventId,title:s.title,date:s.date,releaseAt:s.releaseAt,closeAt:s.closeAt,paused:s.paused,hint:s.hint,questions:s.questions,teams:s.teams,registered:s.players.length}:null;
  const publicPath='/lineup-show', adminPath='/lineup-show/admin';
+ const trainerList=async()=> (await Trainer.find({}).sort({name:1}).select('key name enabled').lean()).map(({key,name,enabled})=>({key,name,enabled}));
+ const activeTrainer=(parts)=>Trainer.findOne({key:parts.key,enabled:true,digest:digest(secret,'lineup-trainer',parts.name,parts.year)}).select('key name').lean();
  const failures=new Map();
  function limit(req){
   const key=req.ip||'unknown',now=Date.now();
@@ -19,17 +21,17 @@ module.exports=function register({app,Show,Attempt,Squad,Player,requireAdmin,sec
  async function attemptFor(req,show) {
   const token=String(req.body?.token||'');if(!/^[a-f0-9]{64}$/.test(token))fail('Bitte erneut anmelden.',401);
   const a=await Attempt.findOne({showId:String(show._id),tokenHash:tokenHash(token),expiresAt:{$gt:new Date()}}).lean();
-  if(!a)fail('Bitte erneut anmelden.',401);return a;
+  if(!a)fail('Bitte erneut anmelden.',401);if(a.trainer===true){const t=await Trainer.findOne({key:a.playerId.slice(8),enabled:true}).select('updatedAt').lean();if(!t||+new Date(t.updatedAt)>+new Date(a.loggedInAt))fail('Bitte erneut anmelden.',401);}return a;
  }
  app.get(publicPath+'/status',wrap(async(_req,res)=>res.json(publicStatus(await latest()))));
  app.post(publicPath+'/login',wrap(async(req,res)=>{
   const show=await active(), row=limit(req);
-  const name=typeof req.body?.name==='string'?req.body.name.trim():'',year=String(req.body?.year||'');
-  const hash=name.length>0&&name.length<=50&&/^\d{4}$/.test(year)?digest(secret,show._id,name,year):'';
-  const player=show.players.find(p=>p.digest===hash);
-  if(!player){row.count++;fail('Vorname oder Geburtsjahr stimmt nicht.',401);}
+  const parts=loginParts(req.body);
+  const player=parts&&show.players.find(p=>p.digest===digest(secret,show._id,parts.name,parts.year));
+  const trainer=!player&&parts?await activeTrainer(parts):null;
+  if(!player&&!trainer){row.count++;fail('Vorname oder Geburtsjahr stimmt nicht.',401);}
   const token=randomBytes(32).toString('hex'), now=new Date();
-  const a=await Attempt.create({showId:String(show._id),playerId:player.id,tokenHash:tokenHash(token),loggedInAt:now,answers:[],answeredAt:[],expiresAt:new Date(+new Date(show.closeAt)+30*86400000)});
+  const a=await Attempt.create({showId:String(show._id),playerId:player?player.id:'trainer:'+trainer.key,trainer:!!trainer,trainerName:trainer?.name||'',tokenHash:tokenHash(token),loggedInAt:now,answers:[],answeredAt:[],expiresAt:new Date(+new Date(show.closeAt)+30*86400000)});
   res.json({token,...publicAttempt(show,a)});
  }));
  app.post(publicPath+'/session',wrap(async(req,res)=>{const show=await active(),a=await attemptFor(req,show);res.json(publicAttempt(show,a));}));
@@ -49,8 +51,20 @@ module.exports=function register({app,Show,Attempt,Squad,Player,requireAdmin,sec
   res.json(publicAttempt(show,saved||await Attempt.findById(a._id).lean()));
  }));
  app.get(adminPath,requireAdmin,wrap(async(_req,res)=>{
-  const [show,history]=await Promise.all([latest(),Show.find({}).sort({createdAt:-1,_id:-1}).limit(30).select('title date releaseAt closeAt paused').lean()]);
-  res.json({active:adminView(show),history:history.map(x=>({id:String(x._id),title:x.title,date:x.date,releaseAt:x.releaseAt,closeAt:x.closeAt,paused:x.paused})),defaults:defaultQuestions,defaultHint:DEFAULT_HINT});
+  const [show,history,trainers]=await Promise.all([latest(),Show.find({}).sort({createdAt:-1,_id:-1}).limit(30).select('title date releaseAt closeAt paused').lean(),trainerList()]);
+  res.json({active:adminView(show),history:history.map(x=>({id:String(x._id),title:x.title,date:x.date,releaseAt:x.releaseAt,closeAt:x.closeAt,paused:x.paused})),defaults:defaultQuestions,defaultHint:DEFAULT_HINT,trainers});
+ }));
+ app.post(adminPath+'/trainers',requireAdmin,wrap(async(req,res)=>{
+  const fields=trainerCredential(req.body,secret);
+  // Only an authenticated admin can register a new trainer credential; never return the digest.
+  await Trainer.updateOne({key:fields.key},{$set:fields},{upsert:true});
+  res.json({trainers:await trainerList()});
+ }));
+ app.post(adminPath+'/trainers/disable',requireAdmin,wrap(async(req,res)=>{
+  const key=String(req.body?.key||'');
+  if(!key||key.length>50)fail('Ungültiger Trainerzugang.');
+  await Trainer.updateOne({key},{$set:{enabled:false,updatedAt:new Date()}});
+  res.json({trainers:await trainerList()});
  }));
  app.post(adminPath+'/publish',requireAdmin,wrap(async(req,res)=>{
   const input=req.body||{}, current=await latest();
@@ -76,7 +90,7 @@ module.exports=function register({app,Show,Attempt,Squad,Player,requireAdmin,sec
  app.get(adminPath+'/statistics/:id',requireAdmin,wrap(async(req,res)=>{
   if(!/^[a-f0-9]{24}$/i.test(req.params.id))fail('Ungültige Veröffentlichung.');
   const s=await Show.findById(req.params.id).lean();if(!s)fail('Veröffentlichung nicht gefunden.',404);
-  const attempts=await Attempt.find({showId:String(s._id),expiresAt:{$gt:new Date()}}).sort({loggedInAt:-1,_id:-1}).select('playerId loggedInAt answers answeredAt revealedAt').lean();
+  const attempts=await Attempt.find({showId:String(s._id),expiresAt:{$gt:new Date()}}).sort({loggedInAt:-1,_id:-1}).select('playerId trainer trainerName loggedInAt answers answeredAt revealedAt').lean();
   res.json({show:adminView(s),...statistics(s,attempts)});
  }));
  app.post(adminPath+'/clear/:id',requireAdmin,wrap(async(req,res)=>{

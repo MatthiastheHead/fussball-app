@@ -14,6 +14,18 @@ const firstName = name => String(name || '').trim().split(/\s+/)[0] || '';
 const normalizeName = name => String(name || '').normalize('NFKC').toLocaleLowerCase('de-DE').replace(/[\s\-‐‑–]/g,'');
 const digest = (secret,showId,name,year) => createHmac('sha256',secret).update(JSON.stringify([String(showId),normalizeName(name),String(year)])).digest('hex');
 const tokenHash = token => createHash('sha256').update(token).digest('hex');
+function loginParts(input) {
+ let name=typeof input?.name==='string'?input.name.trim():'',year=String(input?.year||'');
+ const combined=name.match(/^(.+?)\s*(\d{4})$/);
+ if(combined&&!year){name=combined[1].trim();year=combined[2];}
+ if(!name||name.length>50||!/^\d{4}$/.test(year)||Number(year)<1900||Number(year)>new Date().getFullYear())return null;
+ return {name,year,key:normalizeName(name)};
+}
+function trainerCredential(input,secret){
+ const parts=loginParts(input);
+ if(!parts||!/^[\p{L}][\p{L}\p{M} .'-]*$/u.test(parts.name))fail('Bitte Vorname und vierstelliges Geburtsjahr prüfen.');
+ return {key:parts.key,name:parts.name,digest:digest(secret,'lineup-trainer',parts.name,parts.year),enabled:true,updatedAt:new Date()};
+}
 function questions(input) {
  if(!Array.isArray(input)||input.length!==7) fail('Genau sieben Fragen sind erforderlich.');
  return input.map(q=>{
@@ -60,9 +72,12 @@ function publicAttempt(show,a) {
  return {title:show.title,date:show.date,time:show.time,questions:show.questions.map(q=>({prompt:q.prompt,options:q.options,topic:q.topic})),answers:a.answers.map((answer,i)=>({answer,correct:show.questions[i].correct,explanation:show.questions[i].explanation})),complete:a.answers.length===show.questions.length, ...(a.answers.length===show.questions.length?{hint:show.hint}:{}),...(a.revealedAt?{teams:show.teams,revealed:true}: {})};
 }
 function statistics(show,attempts) {
- const people=show.players.map(p=>({id:p.id,name:p.name,attempts:attempts.filter(a=>a.playerId===p.id).map(a=>({loggedInAt:a.loggedInAt,revealedAt:a.revealedAt,answeredAt:a.answeredAt,answers:a.answers,correct:a.answers.filter((v,i)=>v===show.questions[i]?.correct).length}))}));
+ const summary=a=>({loggedInAt:a.loggedInAt,revealedAt:a.revealedAt,answeredAt:a.answeredAt,answers:a.answers,correct:a.answers.filter((v,i)=>v===show.questions[i]?.correct).length});
+ const people=show.players.map(p=>({id:p.id,name:p.name,attempts:attempts.filter(a=>a.trainer!==true&&a.playerId===p.id).map(summary)}));
+ const trainerRecords=attempts.filter(a=>a.trainer===true),trainerIds=[...new Set(trainerRecords.map(a=>a.playerId))];
+ const trainers=trainerIds.map(id=>({id,name:trainerRecords.find(a=>a.playerId===id).trainerName||'Trainer',attempts:trainerRecords.filter(a=>a.playerId===id).map(summary)}));
  const first=people.map(p=>p.attempts.at(-1)).filter(Boolean);
  const questionStats=show.questions.map((q,i)=>({topic:q.topic,prompt:q.prompt,answered:first.filter(a=>a.answers.length>i).length,correct:first.filter(a=>a.answers[i]===q.correct).length,options:q.options.map((_,option)=>first.filter(a=>a.answers[i]===option).length)}));
- return {people,questionStats,participants:people.filter(p=>p.attempts.length).length,completed:people.filter(p=>p.attempts.some(a=>a.answers.length===7)).length,revealed:people.filter(p=>p.attempts.some(a=>a.revealedAt)).length};
+ return {people,trainers,questionStats,participants:people.filter(p=>p.attempts.length).length,completed:people.filter(p=>p.attempts.some(a=>a.answers.length===7)).length,revealed:people.filter(p=>p.attempts.some(a=>a.revealedAt)).length};
 }
-module.exports={defaultQuestions,DEFAULT_HINT,firstName,digest,tokenHash,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,fail};
+module.exports={defaultQuestions,DEFAULT_HINT,firstName,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,fail};
