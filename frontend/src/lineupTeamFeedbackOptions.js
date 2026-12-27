@@ -1,5 +1,5 @@
 export const teamFeedbackOptions=[
- {rating:5,emoji:'👍👍',label:'Superzufrieden!',color:'#49c17e'},
+ {rating:5,emoji:'👍👍',label:'Super zufrieden!',color:'#49c17e'},
  {rating:4,emoji:'👍',label:'Zufrieden',color:'#9bd779'},
  {rating:3,emoji:'😐',label:'Geht so',color:'#f4c864'},
  {rating:2,emoji:'👎',label:'Nicht zufrieden',color:'#f5a46d'},

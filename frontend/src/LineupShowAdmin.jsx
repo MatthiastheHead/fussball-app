@@ -53,7 +53,7 @@ function TeamFeedbackDashboard({feedback}){
   <div className="ls-admin-mood-sub">Rückmeldungen der Spielerinnen nach der Team-Enthüllung. Ohne Namensanzeige.</div>
   <div className="ls-admin-mood-metrics">
    <div><span>Abgegebene Rückmeldungen</span><strong>{total}</strong></div>
-   <div><span>Superzufrieden / zufrieden</span><strong>{share===null?'–':share+' %'}</strong></div>
+   <div><span>Super zufrieden / zufrieden</span><strong>{share===null?'–':share+' %'}</strong></div>
   </div>
   <div className="ls-admin-mood-summary">{total?counts[2]+counts[1]+counts[0]+' Rückmeldungen mit Verbesserungsbedarf.':'Noch keine Rückmeldungen vorhanden.'}</div>
   <div className="ls-admin-mood-chart">{teamFeedbackOptions.map(option=>{
