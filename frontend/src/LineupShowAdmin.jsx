@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {LineupTeams,ReleaseCountdown} from './LineupShow.jsx';
+import {selectPresentationEvent} from './navigation.js';
 const LINK='https://squad.kopf.uk/Mannschaftskader';
 const format=v=>v?new Date(v).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Berlin'})+' Uhr':'–';
 const localValue=value=>{if(!value)return '';const d=new Date(value);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
@@ -15,7 +16,7 @@ function ActiveRelease({active}){
 function AttemptRows({people,show}) {
  return <div className="ls-person-list">{people.map(p=>{
   const first=p.attempts.at(-1),complete=first?.answers.length===7,viewed=p.attempts.some(a=>a.revealedAt);
-  return <details className="ls-person" key={p.id}><summary><span className="ls-person-name">{p.name}</span><span className={'ls-tag '+(!first?'neutral':viewed?'good':'warn')}>{!first?'Offen':viewed?'Aufstellung gesehen':complete?'Quiz fertig':'In Bearbeitung'}</span><span className={'ls-tag '+(!first?'neutral':first.correct===first.answers.length?'good':'warn')}>{first?first.correct+'/'+first.answers.length+' richtig':'–'}</span></summary>
+  return <details className="ls-person" key={p.id}><summary><span className="ls-person-name">{p.name}</span>{p.inSquad===false&&<span className="ls-tag neutral">Nicht im Spielkader</span>}<span className={'ls-tag '+(!first?'neutral':viewed?'good':'warn')}>{!first?'Offen':viewed?'Aufstellung gesehen':complete?'Quiz fertig':'In Bearbeitung'}</span><span className={'ls-tag '+(!first?'neutral':first.correct===first.answers.length?'good':'warn')}>{first?first.correct+'/'+first.answers.length+' richtig':'–'}</span></summary>
   {p.attempts.map((a,i)=><div className="ls-attempt" key={i}><strong>Anmeldung: {format(a.loggedInAt)}</strong><small>{a.revealedAt?'Startaufstellung angesehen: '+format(a.revealedAt):a.teamsShownAt?'Teams angesehen: '+format(a.teamsShownAt)+' · Startaufstellung offen':'Teams noch nicht angesehen'}</small><div className="ls-answer-grid">{a.answers.map((v,j)=><div key={j} className={'ls-answer-detail '+(v===show.questions[j].correct?'good':'bad')}><strong>{j+1}. {show.questions[j].topic}</strong><span>{v===show.questions[j].correct?'✓':'✗'} {show.questions[j].options[v]}</span>{v!==show.questions[j].correct&&<small>Richtig: {show.questions[j].options[show.questions[j].correct]}</small>}<small>{format(a.answeredAt[j])}</small></div>)}</div></div>)}</details>;
  })}</div>
 }
@@ -30,11 +31,11 @@ function StatsDashboard({stats}) {
   const pct=q.answered?Math.round(q.correct/q.answered*100):null,tone=pct===null?'neutral':pct>=80?'good':pct>=50?'warn':'bad';
   return <details key={i} className="ls-question-stat"><summary><div><strong>{i+1}. {q.topic}</strong><small>{q.answered?q.correct+' von '+q.answered+' richtig':'Noch keine Antworten'}</small></div><span className={'ls-tag '+tone}>{pct===null?'–':pct+' %'}</span><div className="ls-stat-bar"><div className={tone} style={{width:(pct||0)+'%'}}/></div></summary><p>{q.prompt}</p><div className="ls-option-stats">{stats.show.questions[i].options.map((o,j)=><div key={j} className={'ls-option-stat '+(j===stats.show.questions[i].correct?'good':'neutral')}><span>{j===stats.show.questions[i].correct?'✓ ':''}{o}</span><strong>{q.options[j]}</strong></div>)}</div></details>
  })}</div>
- <h4>Spielerinnen und Anmeldungen</h4><AttemptRows people={stats.people} show={stats.show}/>
+ <h4>Alle Spielerinnen und Anmeldungen</h4><AttemptRows people={stats.people} show={stats.show}/>
  <h4>Trainer-Versuche · nicht in der Mannschaftsauswertung</h4>{stats.trainers?.length?<AttemptRows people={stats.trainers} show={stats.show}/>:<p>Keine Trainer-Versuche vorhanden.</p>}
  </section>
 }
-export default function LineupShowAdmin({request,events=[],games=[],candidates=[]}){
+export default function LineupShowAdmin({request,events=[],games=[],candidates=[],initialSelection}){
  const [admin,setAdmin]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[form,setForm]=useState(emptyForm),[stats,setStats]=useState(null),[statsId,setStatsId]=useState(''),[period,setPeriod]=useState({releaseAt:'',closeAt:''});
  const [trainerName,setTrainerName]=useState(''),[trainerYear,setTrainerYear]=useState('');
  const active=admin?.active;
@@ -42,12 +43,14 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  const selectable=allEvents.filter(e=>e.status!=='history');
  async function call(path,body){const res=await request('lineup-show/admin'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});const j=await res.json();if(!res.ok)throw Object.assign(new Error(j.error||'Mannschaftskader konnte nicht geladen werden.'),{status:res.status});return j;}
  async function load(){const r=await call('');setAdmin(r);return r;}
- useEffect(()=>{let mounted=true;(async()=>{try{const r=await call('');if(!mounted)return;setAdmin(r);const current=r.active;const event=selectable.find(e=>e._id===current?.eventId&&e.surface===(current?.surface||'hall'))||selectable.find(e=>e.surface==='hall'&&e.date>=today()&&/hattorf/i.test(e.title))||selectable.find(e=>e.date>=today())||selectable.at(-1);const surface=event?.surface||'hall';setForm({eventId:event?._id||'',surface,showPhotos:current?.showPhotos!==false,releaseAt:'',closeAt:event?event.date+'T23:59':'',...defaultsFor(r,surface),...(current&&current.eventId===event?._id?{hint:current.hint,questions:structuredClone(current.questions)}:{})});if(current){setPeriod({releaseAt:localValue(current.releaseAt),closeAt:localValue(current.closeAt)});setStatsId(current.id);}}catch(e){if(mounted)setError(e.message);}})();return()=>{mounted=false;};},[]);
+ useEffect(()=>{let mounted=true;(async()=>{try{const r=await call('');if(!mounted)return;setAdmin(r);const current=r.active;const event=selectPresentationEvent(selectable,current,initialSelection,today());const surface=event?.surface||initialSelection?.surface||'hall';setForm({eventId:event?._id||'',surface,showPhotos:current?.showPhotos!==false,releaseAt:'',closeAt:event?event.date+'T23:59':'',...defaultsFor(r,surface),...(current&&current.eventId===event?._id&&(current.surface||'hall')===surface?{hint:current.hint,questions:structuredClone(current.questions)}:{})});if(current){setPeriod({releaseAt:localValue(current.releaseAt),closeAt:localValue(current.closeAt)});setStatsId(current.id);}}catch(e){if(mounted)setError(e.message);}})();return()=>{mounted=false;};},[]);
  async function run(fn){if(busy)return;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}
  async function readStats(id){if(!id)return;setStats(await call('/statistics/'+id));setStatsId(id);}
  function setQuestion(i,patch){setForm(f=>({...f,questions:f.questions.map((q,n)=>n===i?{...q,...patch}:q)}));}
  const chosen=selectable.find(e=>e._id===form.eventId&&e.surface===form.surface);
  const missing=chosen?chosen.teams.flatMap((t,i)=>[...(chosen.surface==='hall'&&chosen.date==='2026-12-28'&&/hattorf/i.test(chosen.title)&&t.formation!=='1-2-1'?['Team '+(i+1)+': Für Hattorf bitte 1:2:1 im Hallenkader speichern']:[]),...(t.lineup.filter(p=>p.role==='keeper').length!==1||t.lineup.filter(p=>p.role==='field').length!==t.fieldPlayers?['Team '+(i+1)+': Startaufstellung unvollständig']:[]),...t.lineup.filter(p=>!/^\d{4}-/.test(candidates.find(c=>c.id===p.personId)?.birthDate||'')).map(p=>p.name+': Geburtsjahr fehlt')]):[];
+ const selectedIds=new Set(chosen?.teams.flatMap(t=>t.lineup.map(p=>p.personId))||[]);
+ const missingOutside=candidates.filter(c=>!c.inactive&&String(c.id).startsWith('p:')&&!selectedIds.has(c.id)&&!/^\d{4}-/.test(c.birthDate||''));
  const preview=chosen?chosen.teams.map(t=>({...t,lineup:t.lineup.map(p=>({...p,name:p.name.split(' ')[0],number:candidates.find(c=>c.id===p.personId)?.number||'',photo:form.showPhotos?candidates.find(c=>c.id===p.personId)?.photo||'':'',captain:t.captainId===p.personId}))})):null;
  return <section className="ls-admin">
  {error&&<p className="login-error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
@@ -67,7 +70,8 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  <label>{form.surface==='hall'?'Hallenturnier':'Spiel'}<select required value={form.eventId} onChange={e=>{const event=selectable.find(x=>x._id===e.target.value&&x.surface===form.surface);setForm(f=>({...f,eventId:e.target.value,closeAt:event?event.date+'T23:59':''}));}}><option value="">Auswählen</option>{selectable.filter(e=>e.surface===form.surface).map(e=><option key={e._id} value={e._id}>{e.title} · {e.date}</option>)}</select></label></div>
  <div className="ls-admin-grid"><label>Freischaltung (Datum und Uhrzeit)<input required type="datetime-local" value={form.releaseAt} onChange={e=>setForm(f=>({...f,releaseAt:e.target.value}))}/></label><label>Freigabe endet<input required type="datetime-local" value={form.closeAt} onChange={e=>setForm(f=>({...f,closeAt:e.target.value}))}/></label></div>
  <label className="ls-photo-toggle"><input type="checkbox" checked={form.showPhotos} onChange={e=>setForm(f=>({...f,showPhotos:e.target.checked}))}/> Vorhandene Spielerfotos bei der Team-Enthüllung und Startaufstellung anzeigen</label>
- <p>Zeiten in der Ortszeit deines Geräts. Bilder und Kader sind bis nach der Anmeldung und dem Quiz gesperrt.</p>
+ <p>Alle aktiven Spielerinnen der Mannschaft können sich mit Vorname und Geburtsjahr anmelden, auch wenn sie nicht im Spielkader stehen. Bilder und Kader bleiben bis nach dem Quiz gesperrt.</p>
+ {missingOutside.length>0&&<div className="ls-coaching-focus"><strong>Geburtsjahr für Anmeldung ergänzen</strong><span>{missingOutside.map(c=>c.name).join(', ')} · nicht im Spielkader, Teilnahme erst nach Ergänzung möglich.</span></div>}
  {missing.length>0&&<div className="login-error"><strong>Vor der Freigabe prüfen:</strong><ul>{[...new Set(missing)].map(m=><li key={m}>{m}</li>)}</ul></div>}
  <label>Hinweis nach dem Quiz<textarea required maxLength={1000} value={form.hint} onChange={e=>setForm(f=>({...f,hint:e.target.value}))}/></label>
  <div className="ls-admin-controls"><h3>Sieben Quizfragen</h3><button type="button" className="btn-edit" disabled={busy} onClick={()=>setForm(f=>({...f,questions:defaultsFor(admin,f.surface).questions}))}>{form.surface==='hall'?'Hallen-Vorschläge':'Draußen-Vorschläge'} laden</button></div>

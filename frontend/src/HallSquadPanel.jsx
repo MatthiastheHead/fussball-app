@@ -4,11 +4,14 @@ import {POSITIONS, FORMATIONS, slots, transferPlayer} from './squadUtils.js';
 import SquadPitch from './SquadPitch.jsx';
 import RosterPdfExport from './RosterPdfExport.jsx';
 import PlayerAvatar from './PlayerAvatar.jsx';
+import SquadModuleBrand from './SquadModuleBrand.jsx';
+import {navigateSafely,backDestination,scrollToTop} from './navigation.js';
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 const clone=x=>structuredClone(x);
-export default function HallSquadPanel({data,setData,request,username,onBack,onRosterChange,trainers=[]}) {
+export default function HallSquadPanel({data,setData,request,username,onBack,onHome,onRosterChange,trainers=[],initialEventId,onPresentation}) {
   const [draft,setDraft]=useState(null), [available,setAvailable]=useState([]), [dirty,setDirty]=useState(false), [busy,setBusy]=useState(false), [error,setError]=useState(''), [notice,setNotice]=useState(''), [file,setFile]=useState(null), [mapping,setMapping]=useState({});
   const active=data.candidates.filter(p=>!p.inactive);
+  useEffect(()=>{if(initialEventId){const event=(data.hallEvents||[]).find(e=>e._id===initialEventId);if(event)open(event);}},[]);
   const ask=()=>!dirty||window.confirm('Ungespeicherte Änderungen verwerfen?');
   useEffect(()=>{const f=e=>{if(dirty){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',f);return()=>window.removeEventListener('beforeunload',f);},[dirty]);
   async function call(path,body) {const r=await request(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});const j=await r.json();if(!r.ok)throw new Error(j.error||'Speichern fehlgeschlagen.');return j;}
@@ -26,15 +29,22 @@ export default function HallSquadPanel({data,setData,request,username,onBack,onR
     setFile(null);setNotice('Turniere und zugeordnete Fotos wurden importiert. Bereits vorhandene Turniere blieben unverändert.');}
   let preview=null;try{if(file)preview=prepareHallImport(file,data.candidates,mapping);}catch{}
   const events=[...(data.hallEvents||[])].sort((a,b)=>b.date.localeCompare(a.date));
-  return <section className="hall-module">
-    <div className="surface-tabs"><button className="btn-edit" disabled={busy} onClick={()=>{if(ask())onBack();}}>Rasenplatz</button><button className="btn-save-players" aria-pressed="true">Halle</button></div>
+  const closeDraft=()=>{setDraft(null);setAvailable([]);setDirty(false);setError('');setNotice('');scrollToTop();};
+  const goBack=()=>navigateSafely({busy,dirty:dirty||(!draft&&!!file)},backDestination({section:'squads',surface:'hall',hasDraft:!!draft})==='list'?closeDraft:onBack);
+  const goHome=()=>navigateSafely({busy,dirty:dirty||!!file},onHome);
+  return <div className="App squad-panel hall-module">
+    <SquadModuleBrand onHome={goHome} onBack={goBack} disabled={busy} backLabel={draft?'Zurück zur Turnierliste':'Zurück zum Spielkader'}/>
+    <div className="squad-heading"><h1>Spielkader · Halle</h1></div>
+    <div className="surface-tabs"><button className="btn-edit" disabled={busy} onClick={()=>navigateSafely({busy,dirty:dirty||!!file},onBack)}>Rasenplatz</button><button className="btn-save-players" aria-pressed="true">Halle</button></div>
     {error&&<p role="alert" className="login-error">{error}</p>}{notice&&<p role="status">{notice}</p>}
     <div className="task-toolbar"><button className="btn-save-players" disabled={busy} onClick={()=>open(null)}>+ Hallenturnier anlegen</button><button className="btn-edit" disabled={busy} onClick={()=>{if(ask())run(async()=>{setData(await call('squads'));setDraft(null);setDirty(false);});}}>Neu laden</button></div>
     <details className="squad-disclosure"><summary>Turniere und Spielerfotos importieren</summary><p>Private Importdatei auswählen und Zuordnungen prüfen. Fotos werden nur im angemeldeten Kader gespeichert. Foto-Import erfordert Adminrechte.</p><input type="file" accept=".json,application/json" disabled={busy} onChange={e=>readImport(e.target.files?.[0])}/>{file&&<><p>{file.events.length} Turniere · {preview?.photos.length||0} zugeordnete Fotos</p>{file.people.map(p=>{const matched=mapping[p.key]??matchPlayer(p.name,data.candidates,p.aliases)?.id??'';return <label className="hall-import-row" key={p.key}><span className="squad-person-with-photo"><PlayerAvatar player={p}/><span>{p.name}</span></span><select value={matched} disabled={busy} onChange={e=>setMapping(m=>({...m,[p.key]:e.target.value}))}><option value="">Nicht zugeordnet</option>{data.candidates.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>;})}<button className="btn-save-players" disabled={busy||!preview||!!preview.blocking.length} onClick={()=>run(importData)}>Importieren</button></>}</details>
     <h2>Aktuelle Turniere</h2><div className="squad-games">{events.filter(e=>e.status!=='history').map(e=><button className="squad-game-card hall-event-card" key={e._id} onClick={()=>open(e)} disabled={busy}><strong>{e.title}</strong><span>{e.date.split('-').reverse().join('.')}{e.time?' · '+e.time:''}</span><small>{e.teams.length} Team(s) · {e.status==='proposal'?'Vorschlag':'Bestätigt'}</small></button>)}{!events.some(e=>e.status!=='history')&&<p>Noch kein Hallenturnier.</p>}</div>
     <details className="squad-disclosure"><summary>Historie · {events.filter(e=>e.status==='history').length}</summary><div className="squad-games">{events.filter(e=>e.status==='history').map(e=><button className="squad-game-card hall-event-card" key={e._id} onClick={()=>open(e)} disabled={busy}><strong>{e.title}</strong><span>{e.date.split('-').reverse().join('.')} · {e.teams.length} Team(s)</span></button>)}</div></details>
     {draft&&<div className="squad-editor">
-      <h2>{draft.title||'Neues Hallenturnier'}</h2><form className="squad-fields" onSubmit={e=>{e.preventDefault();run(save);}}>
+      <h2>{draft.title||'Neues Hallenturnier'}</h2>
+      <section className="squad-export-actions" aria-label="Export und Präsentation"><div className="task-toolbar"><button type="button" className="btn-edit" disabled={busy||dirty||!draft._id} onClick={()=>run(async()=>{const {createSquadPdf}=await import('./squadPdf.js');for(let i=0;i<draft.teams.length;i++)createSquadPdf({...draft.teams[i],opponent:draft.title+' · Team '+(i+1),location:draft.location,date:draft.date,time:draft.time},{generatedBy:username,generatedAt:new Date().toISOString(),candidates:data.candidates,surface:'hall'}).save('Halle-'+draft.date+'-Team-'+(i+1)+'.pdf');})}>Aufstellungen als PDF</button>{onPresentation&&draft.status!=='history'&&<button type="button" className="btn-save-players" disabled={busy||dirty||!draft._id} onClick={()=>onPresentation({surface:'hall',eventId:draft._id})}>Kader-Präsentation planen</button>}</div>{draft._id&&<RosterPdfExport key={draft._id} trainers={trainers} teams={draft.teams} candidates={data.candidates} date={draft.date} title={draft.title} disabled={busy||dirty} onError={setError}/>} {(dirty||!draft._id)&&<small>Vor Export und Präsentation bitte das Turnier speichern.</small>}</section>
+      <form className="squad-fields" onSubmit={e=>{e.preventDefault();run(save);}}>
       <label>Turnier<input maxLength={100} required value={draft.title} onChange={e=>change({title:e.target.value})}/></label>
       <label>Datum<input type="date" required value={draft.date} onChange={e=>change({date:e.target.value})}/></label><label>Beginn<input type="time" required={draft.status!=='history'} value={draft.time} onChange={e=>change({time:e.target.value})}/></label>
       <label>Spielort<input maxLength={200} value={draft.location} onChange={e=>change({location:e.target.value})}/></label>
@@ -51,8 +61,8 @@ export default function HallSquadPanel({data,setData,request,username,onBack,onR
       </div>{!t.lineup.some(p=>p.role==='keeper')&&<p className="hall-warning">Torhüterin noch offen</p>}
       <SquadPitch surface="hall" draft={t} candidates={data.candidates} busy={busy} onChange={lineup=>changeLineup(i,lineup)} onError={setError}/>
       <details className="squad-disclosure"><summary>Spielerinnen und Positionen bearbeiten</summary>{t.lineup.map(p=><div key={p.personId} className="hall-player-edit"><PlayerAvatar player={data.candidates.find(c=>c.id===p.personId)||p}/><strong>{p.name}</strong><select aria-label={'Bereich für '+p.name} value={p.role} onChange={e=>{try{changeLineup(i,transferPlayer(t.lineup,p.personId,{role:e.target.value},t));}catch(e){setError(e.message);}}}><option value="keeper">Tor</option><option value="field">Feld</option><option value="bench">Wechsel</option></select><select aria-label={'Position für '+p.name} value={p.position||''} disabled={p.role==='keeper'} onChange={e=>changeLineup(i,t.lineup.map(r=>r.personId===p.personId?{...r,position:e.target.value}:r))}><option value="">Offen</option>{Object.entries(POSITIONS).filter(([id])=>id!=='TW').map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>{draft.teams.length===2&&<button className="btn-edit" onClick={()=>moveTeam(i,p.personId)}>Zu Team {2-i}</button>}<button className="btn-edit" onClick={()=>changeLineup(i,t.lineup.filter(r=>r.personId!==p.personId))}>Entfernen</button></div>)}</details></section>)}</div>
-      {draft._id&&<div className="task-toolbar"><button className="btn-edit" disabled={busy||dirty} onClick={()=>run(async()=>{const {createSquadPdf}=await import('./squadPdf.js');for(let i=0;i<draft.teams.length;i++)createSquadPdf({...draft.teams[i],opponent:draft.title+' · Team '+(i+1),location:draft.location,date:draft.date,time:draft.time},{generatedBy:username,generatedAt:new Date().toISOString(), candidates: data.candidates, surface: 'hall'}).save('Halle-'+draft.date+'-Team-'+(i+1)+'.pdf');})}>Aufstellungen als PDF</button><button className="btn-delete" disabled={busy} onClick={()=>{if(window.confirm('Turnier wirklich löschen?'))run(async()=>{setData(await call('squads/hall/'+draft._id+'/delete',{version:data.version}));setDraft(null);setDirty(false);});}}>Turnier löschen</button></div>}
-    {draft._id&&<RosterPdfExport key={draft._id} trainers={trainers} teams={draft.teams} candidates={data.candidates} date={draft.date} title={draft.title} disabled={busy||dirty} onError={setError}/>}
+      {draft._id&&<div className="task-toolbar"><button className="btn-delete" disabled={busy} onClick={()=>{if(window.confirm('Turnier wirklich löschen?'))run(async()=>{setData(await call('squads/hall/'+draft._id+'/delete',{version:data.version}));setDraft(null);setDirty(false);});}}>Turnier löschen</button></div>}
+
     </div>}
-  </section>;
+  </div>;
 }

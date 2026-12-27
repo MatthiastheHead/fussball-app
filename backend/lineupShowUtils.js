@@ -50,6 +50,19 @@ function matchEvent(doc,surface,eventId) {
  if(surface==='grass'){const game=doc?.games?.find(g=>String(g._id)===String(eventId));return game?{title:'Spiel gegen '+game.opponent,date:game.date,time:game.time,status:'confirmed',teams:[game],surface:'grass'}:null;}
  return doc?.hallEvents?.find(e=>String(e._id)===String(eventId))||null;
 }
+// The lineup is a separate immutable snapshot. Active registered players outside
+// that lineup may use their own first name and birth year without joining it.
+function eligibleShowPlayers(show,candidates,secret){
+ const selected=(show.players||[]).map(p=>({...p,inSquad:true})),ids=new Set(selected.map(p=>p.id));
+ const others=[];
+ for(const c of candidates||[]){
+  if(c.inactive||!String(c.id||'').startsWith('p:')||ids.has(c.id))continue;
+  const parts=loginParts({name:firstName(c.name),year:String(c.birthDate||'').slice(0,4)});
+  if(!parts)continue;
+  ids.add(c.id);others.push({id:c.id,name:c.fullName||c.name,digest:digest(secret,show._id,parts.name,parts.year),inSquad:false});
+ }
+ return [...selected,...others];
+}
 function snapshot(event, candidates, secret, id, showPhotos=true) {
  if(!event||event.status==='history'||!Array.isArray(event.teams)||event.teams.length<1||event.teams.length>2) fail('Bitte ein aktuelles Spiel oder Hallenturnier auswählen.');
  const players=[], seen=new Set(), codes=new Set();
@@ -67,7 +80,8 @@ function snapshot(event, candidates, secret, id, showPhotos=true) {
    return {name,role:p.role,position:p.position||'',x:p.x,y:p.y,number:c.number||'',captain:team.captainId===p.personId,photo:showPhotos&&validPhoto(c.photo||'')?c.photo||'':''};
   })};
  });
- return {title:event.title,date:event.date,time:event.time,teams,players};
+ const accessPlayers=eligibleShowPlayers({_id:id,players},candidates,secret).filter(p=>!p.inSquad).map(({id,name,digest})=>({id,name,digest}));
+ return {title:event.title,date:event.date,time:event.time,teams,players,accessPlayers};
 }
 function windowFields(input) {
  const releaseAt=new Date(input.releaseAt), closeAt=new Date(input.closeAt);
@@ -108,13 +122,16 @@ function publicAttempt(show,a) {
  const complete=a.answers.length===show.questions.length, teamsShown=complete&&!!(a.teamsShownAt||a.revealedAt), revealed=complete&&!!a.revealedAt;
  return {title:show.title,date:show.date,time:show.time,surface:show.surface||'hall',questions:show.questions.map(q=>({prompt:q.prompt,options:q.options,topic:q.topic})),answers:a.answers.map((answer,i)=>({answer,correct:show.questions[i].correct,explanation:show.questions[i].explanation})),complete,...(complete?{hint:show.hint}:{}),...(teamsShown&&!revealed?{rosters:teamRosters(show),teamsShown:true}:{}),...(revealed?{teams:show.teams,revealed:true,teamsShown:true}:{})};
 }
-function statistics(show,attempts) {
+function statistics(show,attempts,currentPlayers=[]) {
  const summary=a=>({loggedInAt:a.loggedInAt,teamsShownAt:a.teamsShownAt,revealedAt:a.revealedAt,answeredAt:a.answeredAt,answers:a.answers,correct:a.answers.filter((v,i)=>v===show.questions[i]?.correct).length});
- const people=show.players.map(p=>({id:p.id,name:p.name,attempts:attempts.filter(a=>a.trainer!==true&&a.playerId===p.id).map(summary)}));
+ const selectedIds=new Set(show.players.map(p=>p.id)),allPeople=new Map(show.players.map(p=>[p.id,{id:p.id,name:p.name,inSquad:true}]));
+ for(const p of [...(show.accessPlayers||[]),...currentPlayers])if(!allPeople.has(p.id))allPeople.set(p.id,{id:p.id,name:p.name,inSquad:selectedIds.has(p.id)});
+ for(const a of attempts)if(a.trainer!==true&&!allPeople.has(a.playerId)&&a.playerName)allPeople.set(a.playerId,{id:a.playerId,name:a.playerName,inSquad:false});
+ const people=[...allPeople.values()].map(p=>({...p,attempts:attempts.filter(a=>a.trainer!==true&&a.playerId===p.id).map(summary)}));
  const trainerRecords=attempts.filter(a=>a.trainer===true),trainerIds=[...new Set(trainerRecords.map(a=>a.playerId))];
  const trainers=trainerIds.map(id=>({id,name:trainerRecords.find(a=>a.playerId===id).trainerName||'Trainer',attempts:trainerRecords.filter(a=>a.playerId===id).map(summary)}));
  const first=people.map(p=>p.attempts.at(-1)).filter(Boolean);
  const questionStats=show.questions.map((q,i)=>({topic:q.topic,prompt:q.prompt,answered:first.filter(a=>a.answers.length>i).length,correct:first.filter(a=>a.answers[i]===q.correct).length,options:q.options.map((_,option)=>first.filter(a=>a.answers[i]===option).length)}));
  return {people,trainers,questionStats,participants:people.filter(p=>p.attempts.length).length,completed:people.filter(p=>p.attempts.some(a=>a.answers.length===7)).length,revealed:people.filter(p=>p.attempts.some(a=>a.revealedAt)).length};
 }
-module.exports={defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,teamRosters,missingPhotoIds,withShowPhotos,matchEvent,firstName,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,fail};
+module.exports={defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,teamRosters,missingPhotoIds,withShowPhotos,eligibleShowPlayers,matchEvent,firstName,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,fail};

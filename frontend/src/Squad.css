@@ -52,3 +52,5 @@
 .hall-pitch .player-shirt.has-portrait{border-color:#f8e6c6}
 .roster-pdf-export .task-toolbar label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .roster-pdf-export input:not([type=checkbox]){min-width:120px;max-width:100%}
+
+.squad-export-actions{background:#142c40;border:1px solid #4b687d;border-radius:12px;padding:12px;margin:12px 0 16px}.squad-export-actions .task-toolbar{margin:0 0 8px;gap:8px}.squad-export-actions .task-toolbar>button{flex:1 1 175px;min-width:0}.squad-export-actions .roster-pdf-export{margin:8px 0 0}.squad-export-actions>small{display:block;color:#aac0d5;margin-top:8px;font-size:.84rem}

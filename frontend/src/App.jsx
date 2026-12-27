@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import SquadBrand from './SquadBrand.jsx';
 import SquadModuleBrand from './SquadModuleBrand.jsx';
+import {navigateSafely,backDestination,scrollToTop} from './navigation.js';
 import SquadPanel from './SquadPanel.jsx';
 import SquadSettings from './SquadSettings.jsx';
 import LineupShowSettings from './LineupShowSettings.jsx';
@@ -307,6 +308,8 @@ export default function App() {
   const [showStartMenu, setShowStartMenu] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsCategory, setSettingsCategory] = useState(null);
+  const [presentationOrigin,setPresentationOrigin]=useState(null);
+  const [squadReturn,setSquadReturn]=useState(null);
   const version = appVersion;
   const isAdmin = !!sessionUser?.isAdmin;
   const isMainAdmin = !!sessionUser?.isMainAdmin;
@@ -316,6 +319,32 @@ export default function App() {
   const canImportBackup = isAdmin || sessionUser?.backupPermissions?.canImport === true;
   const canAccess = (key) => isAdmin || sessionUser?.permissions?.[key] !== false;
   const currentYear = new Date().getFullYear();
+  const settingsDirty=showSettings&&!!editPlayerId;
+  const goHome=()=>navigateSafely({busy,dirty:settingsDirty},()=>{
+    setShowStartMenu(true);setShowSettings(false);setSettingsCategory(null);setPresentationOrigin(null);setSquadReturn(null);
+    setShowChecklists(false);setShowSquads(false);setShowTasks(false);setShowNotes(false);
+    setShowTeamGenerator(false);setShowTeamCash(false);setCashPanel(null);
+    if(settingsDirty){setEditPlayerId(null);setPlayerDraft({});}
+    scrollToTop();
+  });
+  const goSettingsBack=()=>{
+    if(presentationOrigin&&settingsCategory==='lineup-show')return navigateSafely({busy},()=>{
+      setSquadReturn(presentationOrigin);setPresentationOrigin(null);setShowSettings(false);setSettingsCategory(null);setShowSquads(true);setShowStartMenu(false);scrollToTop();
+    });
+    return backDestination({section:'settings',category:settingsCategory})==='settings'
+      ?navigateSafely({busy,dirty:settingsDirty},()=>{setSettingsCategory(null);setEditPlayerId(null);setPlayerDraft({});scrollToTop();}):goHome();
+  };
+  const openLineupPresentation=selection=>{if(!isAdmin||!selection?.eventId)return;
+    navigateSafely({busy},()=>{setPresentationOrigin(selection);setSquadReturn(null);setShowSquads(false);setShowStartMenu(false);setShowSettings(true);setSettingsCategory('lineup-show');scrollToTop();});
+  };
+  const goCashBack=()=>backDestination({section:'cash',hasPanel:!!cashPanel})==='panel'
+    ?navigateSafely({busy},()=>{setCashPanel(null);scrollToTop();}):goHome();
+  const goLoginHome=()=>navigateSafely({busy},()=>{
+    setShowPasswordRecovery(false);setPasswordRecoveryError('');setPasswordResetRequestNotice('');
+    setRecoveryUsername('');setRecoveryCredential('');setRecoveryNewPassword('');setRecoveryNewPasswordRepeat('');scrollToTop();
+  });
+  useEffect(()=>{scrollToTop();},[showStartMenu,showSettings,settingsCategory,showChecklists,showSquads,showTasks,showNotes,showTeamGenerator,showTeamCash,showPasswordRecovery]);
+
 
   const createAuditEntry = (action) => ({
     by: loggedInUser || 'Unbekannt',
@@ -843,6 +872,7 @@ export default function App() {
     setShowChecklists(false);
     setShowSquads(false);
     setShowTasks(false);
+    setShowNotes(false);
     setShowTeamGenerator(false);
     setShowTeamCash(false);
     setPendingCashId(null);
@@ -1889,7 +1919,8 @@ export default function App() {
   if (!loggedInUser) {
     return (
       <div className="login-screen modern-dark-blue squad-login">
-        <SquadBrand />
+        <SquadBrand onHome={goLoginHome} disabled={busy} />
+        {showPasswordRecovery&&<button type="button" className="login-secondary-button squad-login-back" onClick={goLoginHome} disabled={busy}>‹ Zurück zur Anmeldung</button>}
         <div className="squad-login-card">
           <div className={`login-hint squad-status ${initializing ? 'starting' : loadError ? 'failed' : 'ready'}`} role="status" aria-live="polite">
             <span aria-hidden="true" className="squad-status-dot" />
@@ -1972,15 +2003,7 @@ export default function App() {
               </button>
               <button
                 className="login-secondary-button"
-                onClick={() => {
-                  setShowPasswordRecovery(false);
-                  setPasswordRecoveryError('');
-                  setPasswordResetRequestNotice('');
-                  setRecoveryUsername('');
-                  setRecoveryCredential('');
-                  setRecoveryNewPassword('');
-                  setRecoveryNewPasswordRepeat('');
-                }}
+                onClick={goLoginHome}
                 disabled={busy}
               >
                 Zurück zur Anmeldung
@@ -2050,23 +2073,23 @@ export default function App() {
   }
 
   if (showSquads && canAccess('squads')) {
-    return <SquadPanel trainers={players.filter(p=>p.isTrainer)} key={authToken} username={loggedInUser} request={authenticatedRequest} onRosterChange={refreshPlayers} onBack={() => { setShowSquads(false); setShowStartMenu(true); }} />;
+    return <SquadPanel trainers={players.filter(p=>p.isTrainer)} key={authToken} username={loggedInUser} request={authenticatedRequest} onRosterChange={refreshPlayers} onBack={goHome} initialSelection={squadReturn} onPresentation={isAdmin?openLineupPresentation:undefined} />;
   }
 
   if (showTasks && canAccess('tasks')) {
     return <TasksPanel key={authToken} request={authenticatedRequest} username={loggedInUser}
-      onBack={() => { setShowTasks(false); setShowStartMenu(true); }} />;
+      onBack={goHome} />;
   }
 
   if (showNotes && canAccess('notes')) {
     return <NotesPanel key={authToken} request={authenticatedRequest}
-      onBack={() => { setShowNotes(false); setShowStartMenu(true); }} />;
+      onBack={goHome} />;
   }
 
   if (showStartMenu) {
     return (
       <div className="start-menu modern-dark-blue squad-start">
-        <SquadBrand compact />
+        <SquadBrand compact onHome={goHome} disabled={busy} />
         <h2 className="squad-welcome">Willkommen, {loggedInUser}!</h2>
         {canAccess('training') && <button
           className="main-func-btn"
@@ -2082,7 +2105,7 @@ export default function App() {
         >
           {busy ? 'Bitte warten…' : '⚽ Trainingsteilnahme'}
         </button>}
-        {canAccess('squads') && <button className="main-func-btn" disabled={busy} onClick={() => { setShowSquads(true); setShowStartMenu(false); }}>⚽ Spielkader</button>}
+        {canAccess('squads') && <button className="main-func-btn" disabled={busy} onClick={() => { setSquadReturn(null); setShowSquads(true); setShowStartMenu(false); }}>⚽ Spielkader</button>}
         {canAccess('tasks') && <TaskMenuButton key={authToken} request={authenticatedRequest}
           disabled={busy} onClick={() => { setShowTasks(true); setShowStartMenu(false); }} />}
         {canAccess('notes') && <button
@@ -2153,6 +2176,7 @@ export default function App() {
           style={{ margin: '0.9em auto 0 auto', fontSize: '1.13rem', minWidth: 260 }}
           onClick={() => {
             setShowSettings(true);
+            setPresentationOrigin(null);setSquadReturn(null);
             setSettingsCategory(null);
             setShowStartMenu(false);
             setShowChecklists(false);
@@ -2215,8 +2239,8 @@ export default function App() {
     );
     return (
       <div className="App team-cash-page">
+        <SquadModuleBrand onHome={goHome} onBack={goCashBack} disabled={busy} backLabel={cashPanel?'Zurück zur Mannschaftskasse':'Zurück zum Startmenü'} />
         <header>
-          <SquadModuleBrand />
           <h1>
             Mannschaftskasse <span className="blue-version">{version}</span>
           </h1>
@@ -2437,10 +2461,7 @@ export default function App() {
 
         <button
           className="main-func-btn team-cash-back"
-          onClick={() => {
-            setShowTeamCash(false);
-            setShowStartMenu(true);
-          }}
+          onClick={goHome}
           disabled={busy}
         >
           Zurück zum Startmenü
@@ -2453,8 +2474,8 @@ export default function App() {
     const formattedGeneratorDate = formatInputDate(generatorDate) || generatorDate;
     return (
       <div className="App team-generator-page">
+        <SquadModuleBrand onHome={goHome} disabled={busy} />
         <header>
-          <SquadModuleBrand />
           <h1>
             🎲 Teamgenerator <span className="blue-version">{version}</span>
           </h1>
@@ -2615,10 +2636,7 @@ export default function App() {
         <div className="controls mobile-controls team-generator-back">
           <button
             className="main-func-btn"
-            onClick={() => {
-              setShowTeamGenerator(false);
-              setShowStartMenu(true);
-            }}
+            onClick={goHome}
             disabled={busy}
           >
             Zurück zum Startmenü
@@ -2732,8 +2750,8 @@ export default function App() {
     if (!settingsCategory) {
       return (
         <div className="App settings-home">
+          <SquadModuleBrand onHome={goHome} disabled={busy} />
           <header>
-          <SquadModuleBrand />
             <h1>⚙ Einstellungen</h1>
           </header>
           <section className="settings-category-section">
@@ -2765,11 +2783,7 @@ export default function App() {
           <button
             className="main-func-btn"
             style={{ margin: '2em auto 0 auto', width: '260px' }}
-            onClick={() => {
-              setShowSettings(false);
-              setShowStartMenu(true);
-              setSettingsCategory(null);
-            }}
+            onClick={goHome}
             disabled={busy}
           >
             Zurück zum Startmenü
@@ -2938,8 +2952,8 @@ export default function App() {
 
     return (
       <div className="App">
+        <SquadModuleBrand onHome={goHome} onBack={goSettingsBack} disabled={busy} backLabel={presentationOrigin?"Zurück zum Spielkader":"Zurück zu den Einstellungen"} />
         <header>
-          <SquadModuleBrand />
           <h1>
             ⚙ {settingsCategories.find((category) => category.key === settingsCategory)?.title || 'Einstellungen'}
           </h1>
@@ -3244,7 +3258,7 @@ export default function App() {
           </div>
         </section>
         )}
-        {settingsCategory === 'lineup-show' && isAdmin && <LineupShowSettings key={authToken} request={authenticatedRequest} />}
+        {settingsCategory === 'lineup-show' && isAdmin && <LineupShowSettings key={authToken} request={authenticatedRequest} initialSelection={presentationOrigin} />}
         {settingsCategory === 'squad-settings' && isAdmin && <SquadSettings request={authenticatedRequest} onProfileSaved={refetchAll} />}
         {settingsCategory === 'cash-admin' && isAdmin && (
           <section className="cash-opening-section">
@@ -3486,12 +3500,10 @@ export default function App() {
         <button
           className="main-func-btn"
           style={{ margin: '2em auto 0 auto', width: '260px' }}
-          onClick={() => {
-            setSettingsCategory(null);
-          }}
+          onClick={goSettingsBack}
           disabled={busy}
         >
-          Zurück zu den Einstellungen
+          {presentationOrigin?'Zurück zum Spielkader':'Zurück zu den Einstellungen'}
         </button>
         <footer>
           <div style={{ marginTop: '2.5em', color: '#8bb2f4', fontSize: '0.97rem' }}>
@@ -3511,8 +3523,8 @@ export default function App() {
   ) {
     return (
       <div className="App">
+        <SquadModuleBrand onHome={goHome} disabled={busy} />
         <header>
-          <SquadModuleBrand />
           <h1>
             Trainingsteilnahme <span className="blue-version">{version}</span>
           </h1>
@@ -3559,10 +3571,7 @@ export default function App() {
           </button>
           <button
             className="main-func-btn"
-            onClick={() => {
-              setShowStartMenu(true);
-              setShowSettings(false);
-            }}
+            onClick={goHome}
             disabled={busy}
           >
             Zurück zum Startmenü
@@ -4402,8 +4411,8 @@ export default function App() {
       });
     return (
       <div className="App">
+        <SquadModuleBrand onHome={goHome} disabled={busy} />
         <header>
-          <SquadModuleBrand />
           <h1>
             ✔ Checklisten <span className="blue-version">{version}</span>
           </h1>
@@ -4543,10 +4552,7 @@ export default function App() {
         <div className="controls mobile-controls" style={{ marginTop: '1.2rem' }}>
           <button
             className="main-func-btn"
-            onClick={() => {
-              setShowChecklists(false);
-              setShowStartMenu(true);
-            }}
+            onClick={goHome}
             disabled={busy}
           >
             Zurück zum Startmenü

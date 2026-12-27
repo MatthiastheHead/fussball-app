@@ -5,11 +5,12 @@ import PlayerAvatar from './PlayerAvatar.jsx';
 import SquadPitch from './SquadPitch.jsx';
 import RosterPdfExport from './RosterPdfExport.jsx';
 import SquadModuleBrand from './SquadModuleBrand.jsx';
+import {navigateSafely,backDestination,scrollToTop} from './navigation.js';
 import SquadConfigFields from './SquadConfigFields.jsx';
 import SquadFixturePicker from './SquadFixturePicker.jsx';
 import { POSITIONS, slots, suggest, transferPlayer, score, leadership, reconfigure } from './squadUtils.js';
 const dateInput = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-export default function SquadPanel({ request, onBack, username, onRosterChange, trainers=[] }) {
+export default function SquadPanel({ request, onBack, username, onRosterChange, trainers=[], initialSelection, onPresentation }) {
   const [data, setData] = useState(null), [draft, setDraft] = useState(null), [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [stats, setStats] = useState([]), [selected, setSelected] = useState('');
@@ -21,7 +22,7 @@ export default function SquadPanel({ request, onBack, username, onRosterChange, 
     const json = await res.json(); if (!res.ok) throw new Error(json.error || 'Spielkader konnte nicht geladen werden.'); return json;
   }
   async function run(fn) { if (busy) return; setBusy(true); setError(''); setNotice(''); try { await fn(); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  useEffect(() => { run(async () => setData(await call('squads'))); }, []);
+  useEffect(() => { run(async () => {const result=await call('squads');setData(result);if(initialSelection?.surface==='hall'){setSurface('hall');}else if(initialSelection?.surface==='grass'){const game=result.games.find(g=>g._id===initialSelection.eventId);if(game)open(game);}}); }, []);
   useEffect(() => { const warn = e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } }; window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn); }, [dirty]);
   const leave = () => !dirty || window.confirm('Ungespeicherte Änderungen verwerfen?');
   function open(game, fixture) { if (!leave()) return; const now = new Date(), from = new Date(); from.setDate(from.getDate() - 56);
@@ -72,9 +73,12 @@ export default function SquadPanel({ request, onBack, username, onRosterChange, 
     try { change({ lineup: transferPlayer(draft.lineup, row.personId, { role }, draft) }); setError(''); }
     catch (e) { setError(e.message); }
   }
-  if(surface==='hall'&&data)return <div className="App squad-panel"><SquadModuleBrand/><div className="squad-heading"><h1>Spielkader · Halle</h1></div><HallSquadPanel trainers={trainers} data={data} setData={setData} request={request} username={username} onRosterChange={onRosterChange} onBack={()=>setSurface('grass')}/></div>;
-  return <div className="App squad-panel"><SquadModuleBrand /><div className="squad-heading"><h1>Spielkader</h1><button className="btn-back" disabled={busy} onClick={() => { if (leave()) onBack(); }}>Zurück</button></div>
-    <div className="surface-tabs"><button className="btn-save-players" aria-pressed="true">Rasenplatz</button><button className="btn-edit" disabled={!data||busy} onClick={()=>{if(leave()){setDraft(null);setDirty(false);setSurface('hall');}}}>Halle</button></div>
+  const closeDraft=()=>{setDraft(null);setDirty(false);setStats([]);setSelected('');setOpponentAnalysis(null);setError('');setNotice('');scrollToTop();};
+  const goHome=()=>navigateSafely({busy,dirty},onBack);
+  const goBack=()=>navigateSafely({busy,dirty},backDestination({section:'squads',hasDraft:!!draft})==='list'?closeDraft:onBack);
+  if(surface==='hall'&&data)return <HallSquadPanel trainers={trainers} data={data} setData={setData} request={request} username={username} onRosterChange={onRosterChange} initialEventId={initialSelection?.surface==='hall'?initialSelection.eventId:null} onPresentation={onPresentation} onHome={onBack} onBack={()=>{setSurface('grass');scrollToTop();}}/>;
+  return <div className="App squad-panel"><SquadModuleBrand onHome={goHome} onBack={goBack} disabled={busy} backLabel={draft?'Zurück zur Spielliste':'Zurück zum Startmenü'}/><div className="squad-heading"><h1>Spielkader</h1></div>
+    <div className="surface-tabs"><button className="btn-save-players" aria-pressed="true">Rasenplatz</button><button className="btn-edit" disabled={!data||busy} onClick={()=>{if(leave()){setDraft(null);setDirty(false);setSurface('hall');scrollToTop();}}}>Halle</button></div>
     {error && <p className="login-error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     <div className="task-toolbar"><button className="btn-save-players" disabled={busy || !data} onClick={() => open(null)}>＋ Spiel anlegen</button><button className="btn-edit" disabled={busy} onClick={() => { if (leave()) run(async () => { setData(await call('squads')); setDraft(null); setDirty(false); }); }}>Neu laden</button></div>
     {!data && <p>Lädt …</p>}
@@ -99,6 +103,12 @@ export default function SquadPanel({ request, onBack, username, onRosterChange, 
     </article>)}{!data.games.length && <p>Noch kein Spiel angelegt.</p>}</div>
     {draft && <section className="squad-editor">
       <div className="squad-editor-title"><h2>{draft.opponent || 'Neues Spiel'}</h2><span>{draft.fieldPlayers}+1 · {draft.lineup.length} im Kader</span></div>
+      <section className="squad-export-actions" aria-label="Export und Präsentation">
+        <div className="task-toolbar"><button type="button" className="btn-edit" disabled={busy||dirty||!draft._id} onClick={()=>run(async()=>{const {createSquadPdf}=await import('./squadPdf.js');createSquadPdf(draft,{generatedBy:username,generatedAt:new Date().toISOString(),candidates:data.candidates,surface:'grass'}).save(`Spielkader-${draft.date}.pdf`);})}>Aufstellung als PDF</button>
+          {onPresentation&&<button type="button" className="btn-save-players" disabled={busy||dirty||!draft._id} onClick={()=>onPresentation({surface:'grass',eventId:draft._id})}>Kader-Präsentation planen</button>}</div>
+        {draft._id&&<RosterPdfExport key={draft._id} trainers={trainers} teams={[draft]} candidates={data.candidates} date={draft.date} title={draft.opponent} disabled={busy||dirty} onError={setError}/>}
+        {(dirty||!draft._id)&&<small>Vor Export und Präsentation bitte das Spiel speichern.</small>}
+      </section>
       <details className="squad-disclosure" open={detailsOpen} onToggle={e => setDetailsOpen(e.currentTarget.open)}><summary>Spielangaben und Spielmodus</summary>
       <form id="squad-game-form" className="squad-fields" onSubmit={e => { e.preventDefault(); run(async () => { const result = await call('squads/games', { ...draft, id: draft._id, version: data.version }); setData(result); setDraft(result.games.find(g => g._id === draft._id) || result.games.at(-1)); setDirty(false); setNotice('Spiel und Aufstellung gespeichert.'); }); }}>
         <label>Gegner<input required maxLength={100} disabled={busy} value={draft.opponent} onChange={e => change({ opponent: e.target.value })} /></label>
@@ -114,8 +124,8 @@ export default function SquadPanel({ request, onBack, username, onRosterChange, 
 
       </form></details>
       <div className="squad-availability-priority"><details className="squad-disclosure" key={draft._id || 'new'} open={draft._id ? undefined : true}><summary>Spielerinnen auswählen · {draft.availableIds.length} verfügbar</summary>{draft.availableIds.some(id => !data.candidates.some(p => p.id === id && !p.inactive)) && <button disabled={busy} className="btn-edit" onClick={() => { const availableIds = draft.availableIds.filter(id => data.candidates.some(p => p.id === id && !p.inactive)); const lineup = draft.lineup.filter(p => availableIds.includes(p.personId)); change({ availableIds, lineup, ...leadersFor(lineup) }); }}>Inaktive oder entfernte Spielerinnen aus Auswahl nehmen</button>}<p>Anhaken markiert eine Spielerin als verfügbar. Über „+ Tor“, „+ Feld“ oder „+ Bank“ wird sie automatisch ebenfalls als verfügbar gesetzt und direkt in den Kader übernommen.</p>{data.candidates.filter(p => !p.inactive).map(p => { const s = stats.find(s => s.id === p.id), inTeam = draft.lineup.some(row => row.personId === p.id); return <article className="squad-candidate" key={p.id}><strong className="squad-person-with-photo"><PlayerAvatar player={p}/>{p.name}</strong><small>{POSITIONS[p.mainPosition] || 'Stammposition offen'} · Fuß: {p.foot || 'unbekannt'}{p.positions?.length ? ` · Auch: ${p.positions.join(', ')}` : ''}{p.club ? ` · ${p.club}` : ''}</small>{p.note && <small>{p.note}</small>}<label><input type="checkbox" disabled={busy} checked={draft.availableIds.includes(p.id)} onChange={e => availability(p.id, e.target.checked)} />Ist verfügbar</label>{s && <small>{s.total ? `${s.attended}/${s.total} Trainings · ${Math.round(s.attendance * 100)} % · Sterne: ${s.average === null ? 'unbewertet' : s.average.toFixed(1)} · Wert ${score(s)}/100` : 'Keine Trainingsdaten im Zeitraum'}</small>}<div className="task-toolbar">{inTeam ? <span>Im Kader</span> : [['keeper', 'Tor'], ['field', 'Feld'], ['bench', 'Bank']].map(([role, title]) => <button className="btn-edit" key={role} disabled={busy} onClick={() => add(p, role)}>＋ {title}</button>)}</div></article>; })}</details></div>
-      <div className="task-toolbar squad-save-bar"><button type="submit" form="squad-game-form" className="btn-save-players" disabled={busy} onClick={() => { const form = document.getElementById('squad-game-form'); if (form && !form.checkValidity()) setDetailsOpen(true); }}>{busy ? 'Bitte warten …' : dirty ? 'Änderungen speichern *' : 'Spiel speichern'}</button><button className="btn-edit" disabled={busy || dirty || !draft._id} onClick={() => run(async () => { const { createSquadPdf } = await import('./squadPdf.js'); createSquadPdf(draft, { generatedBy: username, generatedAt: new Date().toISOString(), candidates: data.candidates }).save(`Spielkader-${draft.date}.pdf`); })}>Als PDF exportieren</button>{(dirty || !draft._id) && <small>Vor dem Export bitte speichern.</small>}</div>
-      {draft._id && <RosterPdfExport key={draft._id} trainers={trainers} teams={[draft]} candidates={data.candidates} date={draft.date} title={draft.opponent} disabled={busy||dirty} onError={setError}/>}
+      <div className="task-toolbar squad-save-bar"><button type="submit" form="squad-game-form" className="btn-save-players" disabled={busy} onClick={() => { const form = document.getElementById('squad-game-form'); if (form && !form.checkValidity()) setDetailsOpen(true); }}>{busy ? 'Bitte warten …' : dirty ? 'Änderungen speichern *' : 'Spiel speichern'}</button></div>
+
       {draft.opponentTeamUrl && <details className="squad-disclosure opponent-analysis" open>
         <summary>Gegneranalyse · {draft.opponent}</summary>
         <div className="task-toolbar"><button type="button" className="btn-edit" disabled={analysisLoading || busy} onClick={loadOpponentAnalysis}>{analysisLoading ? 'Analyse läuft …' : opponentAnalysis ? 'Analyse aktualisieren' : 'Gegner analysieren'}</button></div>

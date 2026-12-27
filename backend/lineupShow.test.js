@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {defaultQuestions,grassQuestions,DEFAULT_HINT,questions,matchEvent,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,digest,trainerCredential,loginParts,missingPhotoIds,withShowPhotos}=require('./lineupShowUtils');
+const {defaultQuestions,grassQuestions,DEFAULT_HINT,questions,matchEvent,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,digest,trainerCredential,loginParts,missingPhotoIds,withShowPhotos,eligibleShowPlayers}=require('./lineupShowUtils');
 const Show=require('./models/LineupShow'),Attempt=require('./models/LineupAttempt');
 const secret=Buffer.from('test-only'),showId='111111111111111111111111';
 const samplePhoto='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRuQAAAAASUVORK5CYII=';
@@ -50,7 +50,8 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
  const records=[];
  const query=value=>({lean:async()=>value,sort(){return this;},select(){return this;},limit(){return this;}});
  const admin=(req,res,next)=>req.auth?.isAdmin?next():res.status(403).json({error:'Nur Admins'});
- const showMock=structuredClone(show);const legacyId='0123456789abcdef01234567';showMock.players[1].id='p:'+legacyId;let photoQueries=0;
+ const showMock=structuredClone(show);const legacyId='0123456789abcdef01234567',outsideId='abcdef0123456789abcdef01',inactiveId='abcdef0123456789abcdef02';showMock.players[1].id='p:'+legacyId;let photoQueries=0;
+ const liveProfiles=[{playerId:outsideId,fullName:'TestOutside Example',birthDate:'2015-04-04'},{playerId:inactiveId,birthDate:'2015-04-04'}];
  const trainerRecords=[];
  const Trainer={
   find:()=>query(trainerRecords),
@@ -64,7 +65,7 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
   findById:id=>query(records.find(a=>a._id===id)),
   find:()=>query([...records].reverse()),deleteMany:async()=>{records.length=0;},
  };
- require('./lineupShowRoutes')({app,Show:{findOne:()=>query(showMock),find:()=>query([showMock]),findById:()=>query(showMock)},Attempt:attempts,Trainer,Squad:{},Player:{find:f=>{photoQueries++;assert.deepEqual(f._id.$in,[legacyId]);return query([{_id:legacyId,photo:samplePhoto}]);}},requireAdmin:admin,secret});
+ require('./lineupShowRoutes')({app,Show:{findOne:()=>query(showMock),find:()=>query([showMock]),findById:()=>query(showMock)},Attempt:attempts,Trainer,Squad:{findOne:()=>query({profiles:liveProfiles})},Player:{find:f=>{if(f._id){photoQueries++;assert.deepEqual(f._id.$in,[legacyId]);return query([{_id:legacyId,photo:samplePhoto}]);}assert.equal(f.inactive.$ne,true);return query([{_id:outsideId,name:'TestOutside',inactive:false},{_id:inactiveId,name:'TestInactive',inactive:true}]);}},requireAdmin:admin,secret});
  function invoke(method,path,body={},auth=null,params={}){return new Promise(resolve=>{const req={body,auth,params,ip:'example-test'},res={code:200,set(){return this;},status(c){this.code=c;return this;},json(data){resolve({code:this.code,data});}};const handlers=routes[method+' /lineup-show'+path];let pos=0;const next=()=>handlers[pos++](req,res,next);next();});}
  assert.equal((await invoke('GET','/admin')).code,403);
  assert.equal((await invoke('POST','/admin/trainers',{name:'Trainer',year:'1980'})).code,403);
@@ -87,6 +88,12 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
  const coach=await invoke('POST','/login',{name:'Trainer1980'});assert.equal(coach.code,200);assert.equal(records.at(-1).trainer,true);
  const ca=await invoke('POST','/answer',{token:coach.data.token,index:0,answer:0});assert.equal(ca.code,200);
  const stat=await invoke('GET','/admin/statistics/:id',{}, {isAdmin:true},{id:showId});assert.equal(stat.data.people[0].attempts.length,2);assert.equal(stat.data.revealed,1);assert.equal(stat.data.questionStats[0].correct,1);assert.equal(stat.data.questionStats[0].answered,1);assert.equal(stat.data.participants,1);assert.equal(stat.data.trainers[0].name,'Trainer');assert.equal(stat.data.trainers[0].attempts.length,1);
+ const outside=await invoke('POST','/login',{name:'TestOutside',year:'2015'});assert.equal(outside.code,200);assert.equal(outside.data.teams,undefined);assert.equal(outside.data.rosters,undefined);assert.equal(records.at(-1).playerName,'TestOutside Example');
+ assert.equal((await invoke('POST','/login',{name:'TestInactive',year:'2015'})).code,401);
+ for(let i=0;i<7;i++)assert.equal((await invoke('POST','/answer',{token:outside.data.token,index:i,answer:show.questions[i].correct})).code,200);
+ const outsideTeams=await invoke('POST','/reveal',{token:outside.data.token});assert.equal(outsideTeams.code,200);assert.ok(outsideTeams.data.rosters[0].players.every(p=>p.name!=='TestOutside'));
+ assert.equal((await invoke('POST','/lineup',{token:outside.data.token})).code,200);
+ const stat2=await invoke('GET','/admin/statistics/:id',{}, {isAdmin:true},{id:showId});const outsider=stat2.data.people.find(p=>p.id==='p:'+outsideId);assert.equal(outsider.inSquad,false);assert.equal(outsider.attempts[0].correct,7);assert.equal(stat2.data.completed,2);assert.equal(stat2.data.people.some(p=>p.id==='p:'+inactiveId),false);
  const disabled=await invoke('POST','/admin/trainers/disable',{key:'trainer'},{isAdmin:true});assert.equal(disabled.code,200);
  assert.equal((await invoke('POST','/session',{token:coach.data.token})).code,401);
  assert.equal((await invoke('POST','/login',{name:'Trainer',year:'1980'})).code,401);
@@ -113,3 +120,10 @@ test('Freigabe für draußen verwendet das gespeicherte Spiel und nur dessen Kad
  const invalid=structuredClone(old);invalid.players.reverse();assert.deepEqual(missingPhotoIds(invalid),[]);assert.ok(withShowPhotos(invalid,map).teams[0].lineup.every(p=>!p.photo));
  assert.equal(publicAttempt(retro,{answers:[]}).teams,undefined);
  });
+
+test('Access outside selected lineup is separate, restricted to active registered players and preserves historical attempts',()=>{
+ const extra={id:'p:abcdef0123456789abcdef01',name:'Extra',fullName:'Extra Example',birthDate:'2015-01-02'},inactive={...extra,id:'p:abcdef0123456789abcdef02',inactive:true},guest={...extra,id:'g:abcdef0123456789abcdef03'},missing={...extra,id:'p:abcdef0123456789abcdef04',birthDate:''};
+ const snap=snapshot(event,[...players,extra,inactive,guest,missing],secret,showId);assert.equal(snap.players.length,6);assert.equal(snap.teams[0].lineup.length,6);assert.deepEqual(snap.accessPlayers.map(x=>x.id),[extra.id]);assert.equal(snap.accessPlayers[0].digest,digest(secret,showId,'Extra','2015'));assert.equal(JSON.stringify(snap).includes('2015-01-02'),false);
+ const eligible=eligibleShowPlayers({...show,accessPlayers:[]},[extra,inactive,guest,missing],secret);assert.equal(eligible.length,7);assert.equal(eligible.at(-1).inSquad,false);
+ const oldAttempt={playerId:'p:former',playerName:'Former Example',answers:[1],loggedInAt:new Date()};const stats=statistics(show,[oldAttempt],eligible);assert.equal(stats.people.find(x=>x.id==='p:former').inSquad,false);assert.equal(stats.people.find(x=>x.id===extra.id).attempts.length,0);assert.equal(stats.participants,1);
+});

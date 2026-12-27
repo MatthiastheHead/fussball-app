@@ -75,3 +75,6 @@
 @media print{.lineup-show .ls-protected{display:none!important}.lineup-show{background:white!important;color:#111!important}}
 
 .ls-private-reminder{display:block;color:#b9daf4;font-size:12px;line-height:1.4}
+.lineup-show .ls-nav{position:sticky;top:0;z-index:90;justify-content:space-between;gap:8px;padding:8px 10px;margin-bottom:18px;border:1px solid #41618a;border-radius:14px;background:#132744;box-shadow:0 4px 15px #0005;max-width:900px}
+.lineup-show .ls-logo-home{display:flex;align-items:center;gap:9px;min-width:0;flex:1;background:transparent;color:#f5f8ff;text-align:left;padding:3px;border:0;box-shadow:none;justify-content:flex-start}
+.lineup-show .ls-logo-home img{width:44px;height:44px;flex-shrink:0}.lineup-show .ls-logo-home strong{font-size:clamp(14px,4vw,20px);line-height:1.2}.lineup-show .ls-logo-home span{font-size:10px}.lineup-show .ls-nav-back{padding:8px 11px;background:#233d60;border:1px solid #5a7395;color:#f5f8ff;white-space:nowrap;min-height:44px;font-size:13px}

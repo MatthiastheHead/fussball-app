@@ -1,9 +1,9 @@
 const { randomBytes } = require('crypto');
-const { defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,matchEvent,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,missingPhotoIds,withShowPhotos,statistics,fail } = require('./lineupShowUtils');
+const { defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,matchEvent,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,missingPhotoIds,withShowPhotos,eligibleShowPlayers,statistics,fail } = require('./lineupShowUtils');
 module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireAdmin,secret}) {
  const wrap=fn=>async(req,res)=>{res.set('Cache-Control','no-store');try{await fn(req,res);}catch(e){res.status(e.status||500).json({error:e.status?e.message:'Mannschaftskader konnte nicht verarbeitet werden. Bitte erneut versuchen.'});}};
  const latest=()=>Show.findOne({}).sort({createdAt:-1,_id:-1}).lean();
- const adminView=s=>s?{id:String(s._id),eventId:s.eventId,surface:s.surface||'hall',showPhotos:s.showPhotos!==false,title:s.title,date:s.date,releaseAt:s.releaseAt,closeAt:s.closeAt,paused:s.paused,hint:s.hint,questions:s.questions,teams:s.teams,registered:s.players.length}:null;
+ const adminView=s=>s?{id:String(s._id),eventId:s.eventId,surface:s.surface||'hall',showPhotos:s.showPhotos!==false,title:s.title,date:s.date,releaseAt:s.releaseAt,closeAt:s.closeAt,paused:s.paused,hint:s.hint,questions:s.questions,teams:s.teams,registered:s.players.length+(s.accessPlayers?.length||0)}:null;
  const publicPath='/lineup-show', adminPath='/lineup-show/admin';
  const trainerList=async()=> (await Trainer.find({}).sort({name:1}).select('key name enabled').lean()).map(({key,name,enabled})=>({key,name,enabled}));
  const activeTrainer=(parts)=>Trainer.findOne({key:parts.key,enabled:true,digest:digest(secret,'lineup-trainer',parts.name,parts.year)}).select('key name').lean();
@@ -37,15 +37,23 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   }
   return publicAttempt(show,attempt);
  }
+ async function currentAccess(show){
+  const [doc,people]=await Promise.all([Squad.findOne({key:'squads'}).select('profiles').lean(),Player.find({isTrainer:{$ne:true},inactive:{$ne:true}}).select('name inactive').lean()]);
+  const profiles=doc?.profiles||[];
+  return eligibleShowPlayers(show,people.map(p=>({...profiles.find(c=>c.playerId===String(p._id)),id:'p:'+p._id,name:p.name,inactive:p.inactive})),secret);
+ }
  app.get(publicPath+'/status',wrap(async(_req,res)=>res.json(publicStatus(await latest()))));
  app.post(publicPath+'/login',wrap(async(req,res)=>{
   const show=await active(), row=limit(req);
   const parts=loginParts(req.body);
-  const player=parts&&show.players.find(p=>p.digest===digest(secret,show._id,parts.name,parts.year));
+  const eligible=parts?await currentAccess(show):[];
+  const matches=parts?eligible.filter(p=>p.digest===digest(secret,show._id,parts.name,parts.year)):[];
+  if(matches.length>1){row.count++;fail('Anmeldecode ist nicht eindeutig. Bitte den Trainer kontaktieren.',401);}
+  const player=matches[0];
   const trainer=!player&&parts?await activeTrainer(parts):null;
   if(!player&&!trainer){row.count++;fail('Vorname oder Geburtsjahr stimmt nicht.',401);}
   const token=randomBytes(32).toString('hex'), now=new Date();
-  const a=await Attempt.create({showId:String(show._id),playerId:player?player.id:'trainer:'+trainer.key,trainer:!!trainer,trainerName:trainer?.name||'',tokenHash:tokenHash(token),loggedInAt:now,answers:[],answeredAt:[],expiresAt:new Date(+new Date(show.closeAt)+30*86400000)});
+  const a=await Attempt.create({showId:String(show._id),playerId:player?player.id:'trainer:'+trainer.key,trainer:!!trainer,trainerName:trainer?.name||'',playerName:player?.name||'',tokenHash:tokenHash(token),loggedInAt:now,answers:[],answeredAt:[],expiresAt:new Date(+new Date(show.closeAt)+30*86400000)});
   res.json({token,...publicAttempt(show,a)});
  }));
  app.post(publicPath+'/session',wrap(async(req,res)=>{const show=await active(),a=await attemptFor(req,show);res.json(await responseFor(show,a));}));
@@ -111,8 +119,9 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
  app.get(adminPath+'/statistics/:id',requireAdmin,wrap(async(req,res)=>{
   if(!/^[a-f0-9]{24}$/i.test(req.params.id))fail('Ungültige Veröffentlichung.');
   const s=await Show.findById(req.params.id).lean();if(!s)fail('Veröffentlichung nicht gefunden.',404);
-  const attempts=await Attempt.find({showId:String(s._id),expiresAt:{$gt:new Date()}}).sort({loggedInAt:-1,_id:-1}).select('playerId trainer trainerName loggedInAt answers answeredAt teamsShownAt revealedAt').lean();
-  res.json({show:adminView(s),...statistics(s,attempts)});
+  const attempts=await Attempt.find({showId:String(s._id),expiresAt:{$gt:new Date()}}).sort({loggedInAt:-1,_id:-1}).select('playerId playerName trainer trainerName loggedInAt answers answeredAt teamsShownAt revealedAt').lean();
+  const current=await latest();const eligible=String(current?._id)===String(s._id)?await currentAccess(s):[];
+  res.json({show:adminView(s),...statistics(s,attempts,eligible)});
  }));
  app.post(adminPath+'/clear/:id',requireAdmin,wrap(async(req,res)=>{
   if(!/^[a-f0-9]{24}$/i.test(req.params.id)||req.body?.confirm!==true)fail('Bitte Löschung bestätigen.');

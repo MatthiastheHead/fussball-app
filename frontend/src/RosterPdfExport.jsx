@@ -27,7 +27,7 @@ export default function RosterPdfExport({teams,candidates,date,title,trainers=[]
     finally{setBusy(false);}
   }
   return <details className="squad-disclosure roster-pdf-export">
-    <summary>Spielerliste A4 (PDF)</summary>
+    <summary>Mannschaftsliste als PDF (A4)</summary>
     <p>Ein A4-Blatt pro Team. Fehlende Rückennummern und Geburtsdaten bleiben leer.</p>
     <label><input type="checkbox" checked={birthDate} onChange={e=>setBirthDate(e.target.checked)}/> Geburtsdatum</label>
     <label><input type="checkbox" checked={includePhotos} onChange={e=>setIncludePhotos(e.target.checked)}/> Spielerfotos anzeigen</label>

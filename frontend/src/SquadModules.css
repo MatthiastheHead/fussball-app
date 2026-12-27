@@ -93,3 +93,12 @@ body { background: radial-gradient(ellipse at 50% 0, #142c43, var(--squad-bg) 65
   .squad-module-brand img { width: 36px; height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) { .App button { transition: none; } }
+
+/* One top navigation bar for every authenticated module, including long pages. */
+.squad-module-nav{position:sticky;top:0;z-index:90;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;margin:0 0 12px;border:1px solid #3a526a;border-radius:13px;background:#102338;box-shadow:0 5px 16px #0005}
+.App .squad-module-nav button{margin:0;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:100%;cursor:pointer;color:var(--squad-text);font-size:.95rem;font-weight:650;border-radius:10px}
+.App .squad-module-nav .squad-nav-back{gap:7px;background:#233b51;border:1px solid #4b657e;padding:5px 13px;white-space:nowrap}
+.squad-nav-back span{font-size:27px;font-weight:650;line-height:.75}.App .squad-module-nav button.squad-module-brand{margin:0;padding:4px 8px;gap:6px;border:1px solid transparent;background:transparent;min-width:0}
+.App .squad-module-nav button.squad-module-brand:hover:not(:disabled){background:#1d344c;border-color:#4b657e}.App .squad-module-nav .squad-nav-back:hover:not(:disabled){background:#304d64}
+.squad-module-nav .squad-module-brand img{width:35px;height:35px}.squad-module-nav .squad-module-brand>span{font-size:1.35rem}
+@media (max-width:360px){.squad-module-nav{gap:5px;padding:6px}.App .squad-module-nav .squad-nav-back{padding:5px 9px}.squad-module-nav .squad-module-brand>span{font-size:1.15rem}}

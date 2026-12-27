@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import SquadModuleBrand from './SquadModuleBrand.jsx';
+import {navigateSafely,backDestination,scrollToTop} from './navigation.js';
 
 const emptyNote = () => ({ kind: 'note', title: '', description: '', items: [] });
 
@@ -57,15 +58,17 @@ export default function NotesPanel({ request, onBack }) {
     items: current.items.filter((_, itemIndex) => itemIndex !== index),
   }));
 
+  const goHome=()=>navigateSafely({busy,dirty:!!draft},onBack);
+  const goBack=()=>navigateSafely({busy,dirty:!!draft},backDestination({section:'notes',hasDraft:!!draft})==='list'?()=>{setDraft(null);setEditing(null);scrollToTop();}:onBack);
   return <main className="App tasks-panel notes-panel">
+    <SquadModuleBrand onHome={goHome} onBack={goBack} disabled={busy} backLabel={draft?"Zurück zur Übersicht":"Zurück zum Startmenü"}/>
     <header>
-      <SquadModuleBrand />
       <h1>🗒️ Notizen</h1>
       <p>Notizen festhalten und Zusagen oder Absagen direkt an den Stichpunkten markieren.</p>
     </header>
 
     <div className="task-toolbar">
-      <button type="button" className="btn-edit" disabled={busy} onClick={onBack}>Zum Startmenü</button>
+      <button type="button" className="btn-edit" disabled={busy} onClick={goHome}>Zum Startmenü</button>
       <button type="button" className="btn-save-players" disabled={busy || loading || !!draft} onClick={() => { setDraft(emptyNote()); setEditing(null); }}>Neue Notiz</button>
       <button type="button" className="btn-edit" disabled={busy || loading} onClick={load}>Aktualisieren</button>
     </div>
