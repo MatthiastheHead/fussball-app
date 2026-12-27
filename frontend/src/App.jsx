@@ -1,10 +1,11 @@
-// Version 12.6: Gastspielerinnen auch im automatischen Kader Vorschlag berücksichtigen.
+// Version 12.7.1: Einheitliche Spielerinnenfotos in allen Kader- und Trainingsansichten.
 
 import React, { useState, useEffect } from 'react';
 import SquadBrand from './SquadBrand.jsx';
 import SquadModuleBrand from './SquadModuleBrand.jsx';
 import SquadPanel from './SquadPanel.jsx';
 import SquadSettings from './SquadSettings.jsx';
+import PlayerAvatar from './PlayerAvatar.jsx';
 import QRCode from 'qrcode';
 import BackupPanel from './BackupPanel.jsx';
 import CashTransactionEditor from './CashTransactionEditor.jsx';
@@ -326,7 +327,7 @@ export default function App() {
   const [showStartMenu, setShowStartMenu] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsCategory, setSettingsCategory] = useState(null);
-  const version = '12.6';
+  const version = '12.7.1';
   const isAdmin = !!sessionUser?.isAdmin;
   const isMainAdmin = !!sessionUser?.isMainAdmin;
   const canDeleteCash = sessionUser?.cashPermissions?.canDelete === true;
@@ -398,6 +399,13 @@ export default function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function refreshPlayers() {
+    const response = await authenticatedRequest('players', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Spielerinnen konnten nicht aktualisiert werden.');
+    const rows = await response.json();
+    if (Array.isArray(rows)) setPlayers(rows.map(x => ({ ...x, inactive: !!x.inactive })));
   }
 
   async function refetchAll(token = authToken, access = sessionUser) {
@@ -1630,6 +1638,8 @@ export default function App() {
       return true;
     });
 
+  const playersByName = new Map(players.map(player => [player.name, player]));
+  const playerForName = name => playersByName.get(name) || { name };
   const sortedPlayers = [...players].sort((a, b) => a.name.localeCompare(b.name));
   const trainersFirst = [...sortedPlayers].sort((a, b) => (b.isTrainer ? 1 : 0) - (a.isTrainer ? 1 : 0));
   const reportPlayers = selectReportPlayers(sortedPlayers);
@@ -2060,7 +2070,7 @@ export default function App() {
   }
 
   if (showSquads && canAccess('squads')) {
-    return <SquadPanel key={authToken} username={loggedInUser} request={authenticatedRequest} onBack={() => { setShowSquads(false); setShowStartMenu(true); }} />;
+    return <SquadPanel key={authToken} username={loggedInUser} request={authenticatedRequest} onRosterChange={refreshPlayers} onBack={() => { setShowSquads(false); setShowStartMenu(true); }} />;
   }
 
   if (showTasks && canAccess('tasks')) {
@@ -2545,7 +2555,7 @@ export default function App() {
                     onChange={() => toggleGeneratorPlayer(player.name)}
                     disabled={busy}
                   />
-                  <span>{player.name}</span>
+                  <span className="app-person-label"><PlayerAvatar player={player}/><span>{player.name}</span></span>
                 </label>
               ))}
               {generatorPlayers.length === 0 && (
@@ -2601,7 +2611,7 @@ export default function App() {
                   </div>
                   <ol>
                     {team.players.map((name) => (
-                      <li key={name}>{name}</li>
+                      <li key={name}><span className="app-person-label"><PlayerAvatar player={playerForName(name)}/><span>{name}</span></span></li>
                     ))}
                   </ol>
                 </article>
@@ -2805,7 +2815,7 @@ export default function App() {
               }}
             >
               <div className="team-member-edit-heading">
-                <strong>{player.name} bearbeiten</strong>
+                <strong className="app-person-label"><PlayerAvatar player={player}/><span>{player.name} bearbeiten</span></strong>
                 <span>Alle Änderungen werden zusammen gespeichert.</span>
               </div>
               <div className="team-form-grid">
@@ -2895,9 +2905,7 @@ export default function App() {
       return (
         <li key={player.name} className={`team-member-card${player.inactive ? ' is-inactive' : ''}`}>
           <div className="team-member-main">
-            <span className="team-member-avatar" aria-hidden="true">
-              {player.name.trim().charAt(0).toLocaleUpperCase('de-DE') || '?'}
-            </span>
+            <PlayerAvatar player={player}/>
             <div className="team-member-identity">
               <strong>{player.name}</strong>
               {!player.isTrainer && player.number && <span className="player-hint">Nr. {player.number}</span>}
@@ -3779,7 +3787,7 @@ export default function App() {
                               <div key={p.name + 'trainer'} className={cardBg}>
                                 <div className="participant-col">
                                   <div className="player-name-line">
-                                    <b>{p.name}</b>
+                                    <span className="app-person-label"><PlayerAvatar player={p}/><b>{p.name}</b></span>
                                     {p.number && <span className="player-hint">Nr. {p.number}</span>}
                                     <em className="trainer-label">Trainer*in</em>
                                     {teamHinweis && (
@@ -3818,7 +3826,7 @@ export default function App() {
                               >
                                 <div className="participant-col">
                                   <div className="player-name-line">
-                                    <b>{p.name}</b>
+                                    <span className="app-person-label"><PlayerAvatar player={p}/><b>{p.name}</b></span>
                                     {teamHinweis && (
                                       <span className="player-hint">Hinweis: {teamHinweis}</span>
                                     )}
@@ -4041,7 +4049,7 @@ export default function App() {
                       onChange={() => toggleReportPlayer(player.name)}
                       disabled={busy}
                     />
-                    <span>{player.name}</span>
+                    <span className="app-person-label"><PlayerAvatar player={player}/><span>{player.name}</span></span>
                   </label>
                 ))}
                 {reportPlayers.length === 0 && (
@@ -4115,7 +4123,7 @@ export default function App() {
                     {reportData.data.map((row) => (
                       <article key={row.name} className="child-report-card">
                         <div className="child-report-name">
-                          <h4>{row.name}</h4>
+                          <span className="app-person-label"><PlayerAvatar player={playerForName(row.name)}/><h4>{row.name}</h4></span>
                           {row.memberSince && (
                             <span className="player-hint">{row.memberSince}</span>
                           )}
@@ -4207,7 +4215,7 @@ export default function App() {
                             }
                             style={{ cursor: 'pointer' }}
                           >
-                            <td className="clickable">{row.name}</td>
+                            <td className="clickable"><span className="app-person-label"><PlayerAvatar player={playerForName(row.name)}/><span>{row.name}</span></span></td>
                             <td>{row.memberSince || ''}</td>
                             <td>{row.note || ''}</td>
                             <td>{row.percent}%</td>
@@ -4503,7 +4511,7 @@ export default function App() {
                           className="checklist-person-row"
                           style={{ '--checklist-row-bg': rowBg(i) }}
                         >
-                          <strong className="checklist-person-name">{p.name}</strong>
+                          <strong className="checklist-person-name app-person-label"><PlayerAvatar player={p}/><span>{p.name}</span></strong>
                           <label className="checklist-person-check">
                             <input
                               type="checkbox"

@@ -1471,7 +1471,7 @@ textarea::placeholder,
   font-size: 1.05rem;
 }
 
-.team-member-edit-heading span {
+.team-member-edit-heading > span {
   color: #9eb8d2;
   font-size: 0.86rem;
 }
@@ -3052,3 +3052,14 @@ footer a {
 .note-card-completed { opacity: .78; }
 .note-card-completed .task-card-heading h2 { text-decoration: line-through; }
 .note-whole-check { margin-right: auto; }
+
+/* Keep portrait, checkbox and full player name readable on narrow screens. */
+.generator-player-options, .report-player-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.report-player-options input { flex: 0 0 auto; }
+.team-member-main > .squad-avatar { flex-shrink: 0; }
+.report-results td.clickable { min-width: 180px; white-space: normal; }
+@media (max-width: 480px) {
+  .generator-player-options, .report-player-options { grid-template-columns: 1fr; }
+}

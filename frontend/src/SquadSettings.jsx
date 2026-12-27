@@ -139,7 +139,7 @@ export default function SquadSettings({ request, onProfileSaved }) {
     </div>
 
     {memberDraft && <form className="cash-entry-section squad-fields roster-editor" onSubmit={e => { e.preventDefault(); run(saveMember); }}>
-      <h3>{memberDraft._id ? 'Stammdaten bearbeiten' : memberDraft.isTrainer ? 'Trainer anlegen' : 'Spielerin anlegen'}</h3>
+      <h3 className="app-person-label">{memberDraft._id && <PlayerAvatar player={players.find(p => p._id === memberDraft._id) || memberDraft}/>}<span>{memberDraft._id ? 'Stammdaten bearbeiten' : memberDraft.isTrainer ? 'Trainer anlegen' : 'Spielerin anlegen'}</span></h3>
       <label>Name<input required maxLength={100} value={memberDraft.name} disabled={busy} onChange={e => setMemberDraft({ ...memberDraft, name: e.target.value })} /></label>
       <label>Rolle<select value={memberDraft.isTrainer ? 'trainer' : 'player'} disabled={busy || !!memberDraft._id} onChange={e => setMemberDraft({ ...memberDraft, isTrainer: e.target.value === 'trainer' })}><option value="player">Spielerin</option><option value="trainer">Trainer</option></select></label>
       <label>Mitglied seit<input type="text" maxLength={50} value={memberDraft.memberSince || ''} disabled={busy} onChange={e => setMemberDraft({ ...memberDraft, memberSince: e.target.value })} /></label>
@@ -159,7 +159,7 @@ export default function SquadSettings({ request, onProfileSaved }) {
       setNotice('Spielerinnenprofil gespeichert.');
       await onProfileSaved?.();
     }); }}>
-      <h3>{profileDraft.guest ? 'Gastspielerin bearbeiten' : 'Spielerinnenprofil bearbeiten'}</h3>
+      <h3 className="app-person-label">{profileDraft.id && <PlayerAvatar player={roster.find(p => p.id === profileDraft.id) || profileDraft}/>}<span>{profileDraft.guest ? 'Gastspielerin bearbeiten' : 'Spielerinnenprofil bearbeiten'}</span></h3>
       <label>Name<input required maxLength={100} value={profileDraft.name} disabled={busy || (!!profileDraft.playerId && !profileDraft.guest)} onChange={e => setProfileDraft({ ...profileDraft, name: e.target.value })} /></label>
       <label>Rückennummer<input inputMode="numeric" maxLength={2} value={profileDraft.number} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, number: e.target.value })} /></label>
       <label>Starker Fuß<select value={profileDraft.foot} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, foot: e.target.value })}>{['unbekannt', 'links', 'rechts', 'beidfüßig'].map(v => <option key={v}>{v}</option>)}</select></label>

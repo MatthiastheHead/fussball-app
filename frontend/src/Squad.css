@@ -15,7 +15,7 @@
 /* Indoor game planning and protected roster portraits */
 .surface-tabs{display:flex;gap:10px;margin:12px 0 18px}
 .surface-tabs button{flex:1}
-.squad-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:50%;object-fit:cover;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;border:1px solid #d5e0ea}
+.squad-avatar{box-sizing:border-box;width:42px;height:42px;flex:0 0 42px;border-radius:50%;object-fit:cover;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;border:1px solid #d5e0ea}
 .squad-avatar-fallback{background:#e5edf6;color:#173b67;font-size:.8rem;font-weight:700}
 .squad-person-with-photo{display:flex;align-items:center;gap:8px}
 .player-shirt .pitch-avatar{width:100%;height:100%;border-radius:50%;object-fit:cover;border:0}
@@ -27,8 +27,15 @@
 .hall-team h2{font-size:1.15rem}
 .hall-warning{border-left:3px solid #d69423;padding:8px;color:#a06213;font-weight:600;background:#fff6e5}
 .hall-available,.hall-player-edit,.hall-import-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid #aeb9c83d}
-.hall-available label,.hall-import-row span{flex:1}
+.hall-available label,.hall-import-row > span{flex:1}
 .hall-player-edit strong{flex:1;min-width:80px}
 .hall-player-edit select{max-width:100%;font-size:.85rem}
 .hall-import-row select{max-width:60%}
 @media(max-width:800px){.hall-teams{grid-template-columns:1fr}}
+
+/* Shared portrait and name layout across modules. */
+.app-person-label{display:inline-flex;align-items:center;gap:.55rem;min-width:0;max-width:100%;vertical-align:middle}
+.app-person-label > :not(.squad-avatar), .squad-person-with-photo > :not(.squad-avatar){min-width:0;overflow-wrap:anywhere}
+
+.player-shirt.has-portrait{border-radius:50%;width:42px;height:42px;box-sizing:border-box}
+@media(max-width:760px){.squad-profile-list .roster-person-row{flex-direction:row;align-items:center!important;flex-wrap:wrap}.roster-person-row > .roster-person-actions{flex:1 0 100%}}
