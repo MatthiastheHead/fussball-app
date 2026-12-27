@@ -13,6 +13,7 @@ const schema = new Schema({
   moodVotes: { type: Map, of: { type: Number, min: 0, max: 4 }, default: undefined },
   moodRevision: { type: Number, default: 0 },
   teamFeedback: { type: Map, of: feedback, default: undefined },
+  lineupFeedback: { type: Map, of: feedback, default: undefined },
   questions: [question], players: [player], accessPlayers: [player], teams: [team],
   createdBy: String, createdAt: { type: Date, default: Date.now, index: true }
 });

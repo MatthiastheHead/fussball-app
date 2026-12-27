@@ -136,3 +136,9 @@
 .ls-admin-feedback-tests{margin-top:14px;border:1px solid #9aafc9;padding:10px;border-radius:8px;font-size:13px}.ls-admin-feedback-tests summary{cursor:pointer;font-weight:650}
 
 .ls-feedback-private-top{display:block;margin:0 0 12px;border-left:3px solid #79b4ef;padding:7px 10px;background:#1a3b59;border-radius:6px}
+.ls-finale{text-align:center;background:radial-gradient(ellipse at 50% 0%,#285d88,#132744 66%);border-color:#6b9bc4}
+.ls-finale-ball{font-size:clamp(62px,18vw,100px);line-height:1;margin:24px auto 16px;animation:ls-count-pop 1s both}.ls-finale h1{text-wrap:balance}.ls-finale>p{max-width:480px;margin:12px auto 25px;color:#d9edfb}
+@media(prefers-reduced-motion:reduce){.ls-finale-ball{animation:none}}
+.ls-report-export,.ls-report-review{margin:16px 0;padding:14px;border:1px solid #9aafc9;border-radius:12px;background:#edf4fb;color:#213951}
+.ls-report-export h4,.ls-report-review h4{margin:0 0 8px;font-size:17px;color:#153a67}.ls-report-export small{font-size:12px;color:#405b77;line-height:1.4}.ls-report-review p{font-size:14px;margin:6px 0 12px;color:#405b77}.ls-report-review-row{display:grid;gap:8px;margin:8px 0;padding:10px;border:1px solid #c9d6e5;background:#fff;border-radius:9px}
+.ls-admin .ls-report-review-row label{color:#213951;font-size:13px;margin:0}.ls-admin .ls-report-review-row textarea{min-height:60px;background:#fff;color:#213951}.ls-admin .ls-report-check{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#213951;line-height:1.35}.ls-admin .ls-report-check input{width:auto;flex-shrink:0;margin:3px 0 0}

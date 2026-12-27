@@ -73,11 +73,12 @@ test('Historische Spannungs-Auswertung bleibt nach Protokollleeren verfügbar un
 test('Teameinteilungsfeedback bleibt in der alten Auswertung und wird mit der Veröffentlichung entfernt',async()=>{
  const f=fixture(),key='c'.repeat(64);
  f.shows[1].teamFeedback={[key]:{rating:3,comment:'Privater Kommentar',wish:'Privater Wunsch',trainer:false}};
+ f.shows[1].lineupFeedback={['d'.repeat(64)]:{rating:2,comment:'Startaufstellung Kommentar',wish:'Startaufstellung Wunsch',trainer:false}};
  const h=await f.history();const old=h.data.history.find(x=>x.id===IDs[1]);
- assert.deepEqual(old.teamFeedback,{counts:[0,0,1,0,0],total:1,commentCount:1,wishCount:1,trainerCount:0});
+ assert.deepEqual(old.teamFeedback,{counts:[0,0,1,0,0],total:1,commentCount:1,wishCount:1,trainerCount:0});assert.deepEqual(old.lineupFeedback,{counts:[0,1,0,0,0],total:1,commentCount:1,wishCount:1,trainerCount:0});
  assert.ok(!JSON.stringify(h.data).includes(key));assert.ok(!JSON.stringify(h.data).includes('Privater Kommentar'));
  assert.equal((await f.post('/clear/:id',{confirm:true},IDs[1])).code,200);
- assert.equal((await f.history()).data.history.find(x=>x.id===IDs[1]).teamFeedback.total,1);
+ assert.equal((await f.history()).data.history.find(x=>x.id===IDs[1]).teamFeedback.total,1);assert.equal((await f.history()).data.history.find(x=>x.id===IDs[1]).lineupFeedback.total,1);
  assert.equal((await f.post('/delete/:id',{confirm:true},IDs[1])).code,200);
  assert.equal((await f.history()).data.history.some(x=>x.id===IDs[1]),false);
 });

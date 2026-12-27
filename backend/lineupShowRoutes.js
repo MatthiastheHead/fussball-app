@@ -1,5 +1,5 @@
 const { randomBytes } = require('crypto');
-const {keyFor,feedbackInput,feedbackFor,feedbackSummary}=require('./lineupTeamFeedback');
+const {fieldFor,keyFor,feedbackInput,feedbackFor,feedbackSummary}=require('./lineupTeamFeedback');
 const {MAX_MOOD_VOTES,moodPollId,moodVoterKey,moodSummary,moodSnapshot}=require('./lineupMood');
 const { defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,matchEvent,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,missingPhotoIds,withShowPhotos,eligibleShowPlayers,statistics,fail } = require('./lineupShowUtils');
 module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireAdmin,secret}) {
@@ -35,7 +35,7 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
  }
  async function responseFor(show,attempt){
   if(attempt.answers.length===show.questions.length&&(attempt.teamsShownAt||attempt.revealedAt)){
-   const own={teamFeedback:feedbackFor(secret,show,attempt)};
+   const own={teamFeedback:feedbackFor(secret,show,attempt),...(attempt.revealedAt?{lineupFeedback:feedbackFor(secret,show,attempt,'lineup')}:{})};
    try{return {...publicAttempt(await showWithPhotos(show),attempt),...own};}catch{return {...publicAttempt(withShowPhotos(show),attempt),...own};}
   }
   return publicAttempt(show,attempt);
@@ -125,16 +125,19 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
  }));
  // Feedback requires a valid session and actual team reveal. A player has one
  // entry per publication, even after re-login; no names or login codes are stored.
- app.post(publicPath+'/team-feedback',wrap(async(req,res)=>{
+ function saveFeedback(kind){return wrap(async(req,res)=>{
   const show=await active(),a=await attemptFor(req,show);
-  if(a.answers.length!==show.questions.length||!a.teamsShownAt&&!a.revealedAt)fail('Bitte zuerst die Teams ansehen.',403);
-  const fields=feedbackInput(req.body,a.trainer),key=keyFor(secret,show,a),now=new Date();
-  const updated=await Show.findOneAndUpdate({_id:show._id,paused:{$ne:true},releaseAt:{$lte:now},closeAt:{$gt:now}},{$set:{['teamFeedback.'+key]:fields}},{new:true,runValidators:true}).select('teamFeedback').lean();
+  const seen=kind==='lineup'?!!a.revealedAt:!!(a.teamsShownAt||a.revealedAt);
+  if(a.answers.length!==show.questions.length||!seen)fail(kind==='lineup'?'Bitte zuerst die Startaufstellung ansehen.':'Bitte zuerst die Teams ansehen.',403);
+  const fields=feedbackInput(req.body,a.trainer),key=keyFor(secret,show,a,kind),field=fieldFor(kind),now=new Date();
+  const updated=await Show.findOneAndUpdate({_id:show._id,paused:{$ne:true},releaseAt:{$lte:now},closeAt:{$gt:now}},{$set:{[field+'.'+key]:fields}},{new:true,runValidators:true}).select(field).lean();
   if(!updated)fail('Die Rückmeldung kann nicht mehr gespeichert werden.',409);
-  const own=feedbackFor(secret,updated,a);
+  const own=feedbackFor(secret,updated,a,kind);
   if(!own)fail('Rückmeldung konnte nicht gespeichert werden. Bitte erneut versuchen.',503);
-  res.json({teamFeedback:own});
- }));
+  res.json({[field]:own});
+ });}
+ app.post(publicPath+'/team-feedback',saveFeedback('team'));
+ app.post(publicPath+'/lineup-feedback',saveFeedback('lineup'));
  // Delete exactly the requested publication IDs. Confirm the result in MongoDB,
  // including expired attempts which could still be waiting for the TTL cleanup.
  const validShowId=id=>typeof id==='string'&&/^[a-f0-9]{24}$/i.test(id);
@@ -154,11 +157,11 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   return {ok:true,deletedShows:result?.deletedCount||0,deletedAttempts:initial+extra};
  }
  app.get(adminPath,requireAdmin,wrap(async(_req,res)=>{
-  const [show,history,trainers]=await Promise.all([latest(),Show.find({}).sort({createdAt:-1,_id:-1}).select('title date releaseAt closeAt paused surface moodVotes teamFeedback').lean(),trainerList()]);
+  const [show,history,trainers]=await Promise.all([latest(),Show.find({}).sort({createdAt:-1,_id:-1}).select('title date releaseAt closeAt paused surface moodVotes teamFeedback lineupFeedback').lean(),trainerList()]);
   const ids=history.map(x=>String(x._id));
   const counts=ids.length?await Attempt.aggregate([{$match:{showId:{$in:ids}}},{$group:{_id:'$showId',count:{$sum:1}}}]):[];
   const byId=new Map(counts.map(x=>[String(x._id),x.count]));
-  res.json({active:adminView(show?await showWithPhotos(show).catch(()=>withShowPhotos(show)):null),history:history.map(x=>({id:String(x._id),title:x.title,date:x.date,surface:x.surface||'hall',releaseAt:x.releaseAt,closeAt:x.closeAt,paused:x.paused,isCurrent:String(x._id)===String(show?._id),attemptCount:byId.get(String(x._id))||0,mood:moodSummary(x),teamFeedback:feedbackSummary(x),canClear:String(x._id)!==String(show?._id)||state(x)!=='open'})),defaults:defaultQuestions,grassDefaults:grassQuestions,defaultHint:DEFAULT_HINT,grassHint:DEFAULT_GRASS_HINT,trainers});
+  res.json({active:adminView(show?await showWithPhotos(show).catch(()=>withShowPhotos(show)):null),history:history.map(x=>({id:String(x._id),title:x.title,date:x.date,surface:x.surface||'hall',releaseAt:x.releaseAt,closeAt:x.closeAt,paused:x.paused,isCurrent:String(x._id)===String(show?._id),attemptCount:byId.get(String(x._id))||0,mood:moodSummary(x),teamFeedback:feedbackSummary(x),lineupFeedback:feedbackSummary(x,false,'lineup'),canClear:String(x._id)!==String(show?._id)||state(x)!=='open'})),defaults:defaultQuestions,grassDefaults:grassQuestions,defaultHint:DEFAULT_HINT,grassHint:DEFAULT_GRASS_HINT,trainers});
  }));
  app.post(adminPath+'/trainers',requireAdmin,wrap(async(req,res)=>{
   const fields=trainerCredential(req.body,secret);
@@ -199,7 +202,7 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   const s=await Show.findById(req.params.id).lean();if(!s)fail('Veröffentlichung nicht gefunden.',404);
   const attempts=await Attempt.find({showId:String(s._id),expiresAt:{$gt:new Date()}}).sort({loggedInAt:-1,_id:-1}).select('playerId playerName trainer trainerName loggedInAt answers answeredAt teamsShownAt revealedAt').lean();
   const current=await latest();const eligible=String(current?._id)===String(s._id)?await currentAccess(s):[];
-  res.json({show:adminView(s),mood:moodSummary(s),teamFeedback:feedbackSummary(s,true),attemptCount:await Attempt.countDocuments({showId:String(s._id)}),...statistics(s,attempts,eligible)});
+  res.json({show:adminView(s),mood:moodSummary(s),teamFeedback:feedbackSummary(s,true),lineupFeedback:feedbackSummary(s,true,'lineup'),attemptCount:await Attempt.countDocuments({showId:String(s._id)}),...statistics(s,attempts,eligible)});
  }));
  app.post(adminPath+'/clear/:id',requireAdmin,wrap(async(req,res)=>{
   if(!validShowId(req.params.id)||req.body?.confirm!==true)fail('Bitte Löschung bestätigen.');

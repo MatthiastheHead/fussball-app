@@ -3,6 +3,7 @@ import {LineupTeams,ReleaseCountdown} from './LineupShow.jsx';
 import {selectPresentationEvent} from './navigation.js';
 import {moodOptions} from './lineupMoodOptions.js';
 import {teamFeedbackOptions} from './lineupTeamFeedbackOptions.js';
+import {prepareAnonymousTexts,lineupReportFilename} from './lineupReportData.js';
 const LINK='https://squad.kopf.uk/Mannschaftskader';
 const format=v=>v?new Date(v).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Berlin'})+' Uhr':'–';
 const localValue=value=>{if(!value)return '';const d=new Date(value);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
@@ -42,15 +43,16 @@ function MoodDashboard({mood}){
   })}</div>
  </section>;
 }
-function TeamFeedbackDashboard({feedback}){
+function TeamFeedbackDashboard({feedback,kind='team'}){
+ const subject=kind==='lineup'?'Startaufstellung':'Teameinteilung';
  const counts=feedback?.counts||[0,0,0,0,0],total=feedback?.total||0;
  const share=total?Math.round((counts[3]+counts[4])/total*100):null;
  const responses=feedback?.responses,comments=responses?.filter(r=>r.comment)||[],wishes=responses?.filter(r=>r.wish)||[];
  const ratingOption=rating=>teamFeedbackOptions.find(o=>o.rating===rating);
  const feedbackRows=(rows,field)=>rows.map((entry,i)=>{const option=ratingOption(entry.rating);return <div className="ls-admin-feedback-text" key={i}><span style={{'--feedback-color':option?.color}} className="ls-feedback-rating-tag">{option?.emoji} {option?.label}</span><div>{entry[field]}</div></div>;});
- return <section className="ls-admin-mood ls-admin-team-feedback" aria-label="Zufriedenheit mit der Teameinteilung">
-  <h4>Feedback zur Teameinteilung</h4>
-  <div className="ls-admin-mood-sub">Rückmeldungen der Spielerinnen nach der Team-Enthüllung. Ohne Namensanzeige.</div>
+ return <section className="ls-admin-mood ls-admin-team-feedback" aria-label={'Zufriedenheit mit der '+subject}>
+  <h4>Feedback zur {subject}</h4>
+  <div className="ls-admin-mood-sub">Rückmeldungen der Spielerinnen nach {kind==='lineup'?'der Startaufstellung':'der Team-Enthüllung'}. Ohne Namensanzeige.</div>
   <div className="ls-admin-mood-metrics">
    <div><span>Abgegebene Rückmeldungen</span><strong>{total}</strong></div>
    <div><span>Super zufrieden / zufrieden</span><strong>{share===null?'–':share+' %'}</strong></div>
@@ -88,6 +90,7 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  const [admin,setAdmin]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[form,setForm]=useState(emptyForm),[stats,setStats]=useState(null),[statsId,setStatsId]=useState(''),[period,setPeriod]=useState({releaseAt:'',closeAt:''});
  const [trainerName,setTrainerName]=useState(''),[trainerYear,setTrainerYear]=useState('');
  const [protocolNotice,setProtocolNotice]=useState(''),[protocolError,setProtocolError]=useState('');
+ const [anonymousReview,setAnonymousReview]=useState(null),[anonymousApproved,setAnonymousApproved]=useState(false);
  const active=admin?.active;
  const allEvents=[...events.map(e=>({...e,surface:'hall'})),...games.map(g=>({_id:g._id,title:'Spiel gegen '+g.opponent,date:g.date,time:g.time,status:'confirmed',teams:[g],surface:'grass'}))].sort((a,b)=>a.date.localeCompare(b.date));
  const selectable=allEvents.filter(e=>e.status!=='history');
@@ -95,7 +98,28 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  async function load(){const r=await call('');setAdmin(r);return r;}
  useEffect(()=>{let mounted=true;(async()=>{try{const r=await call('');if(!mounted)return;setAdmin(r);const current=r.active;const event=selectPresentationEvent(selectable,current,initialSelection,today());const surface=event?.surface||initialSelection?.surface||'hall';setForm({eventId:event?._id||'',surface,showPhotos:current?.showPhotos!==false,releaseAt:'',closeAt:event?event.date+'T23:59':'',...defaultsFor(r,surface),...(current&&current.eventId===event?._id&&(current.surface||'hall')===surface?{hint:current.hint,questions:structuredClone(current.questions)}:{})});if(current){setPeriod({releaseAt:localValue(current.releaseAt),closeAt:localValue(current.closeAt)});setStatsId(current.id);}}catch(e){if(mounted)setError(e.message);}})();return()=>{mounted=false;};},[]);
  async function run(fn){if(busy)return;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}
- async function readStats(id){if(!id)return;const r=await call('/statistics/'+id);setStats(r);setStatsId(id);setAdmin(a=>({...a,history:a.history.map(h=>h.id===id?{...h,attemptCount:r.attemptCount,mood:r.mood??h.mood,teamFeedback:r.teamFeedback??h.teamFeedback}:h)}));}
+ async function readStats(id){if(!id)return;const r=await call('/statistics/'+id);setStats(r);setStatsId(id);setAdmin(a=>({...a,history:a.history.map(h=>h.id===id?{...h,attemptCount:r.attemptCount,mood:r.mood??h.mood,teamFeedback:r.teamFeedback??h.teamFeedback,lineupFeedback:r.lineupFeedback??h.lineupFeedback}:h)}));return r;}
+ async function exportReport(mode){
+  if(!statsId)return;
+  await run(async()=>{
+   const r=await readStats(statsId);
+   if(mode==='anonymous'){
+    const rows=prepareAnonymousTexts(r);
+    if(rows.length){setAnonymousReview({stats:r,rows});setAnonymousApproved(false);return;}
+   }
+   const {createLineupReportPdf}=await import('./lineupReportPdf.js');
+   createLineupReportPdf(r,mode,[]).save(lineupReportFilename(mode));
+   setNotice('PDF-Auswertung erstellt.');
+  });
+ }
+ async function exportReviewed(){
+  if(!anonymousReview||!anonymousApproved)return;
+  await run(async()=>{
+   const {createLineupReportPdf}=await import('./lineupReportPdf.js');
+   createLineupReportPdf(anonymousReview.stats,'anonymous',anonymousReview.rows).save(lineupReportFilename('anonymous'));
+   setAnonymousReview(null);setAnonymousApproved(false);setNotice('Anonymisierte PDF-Auswertung erstellt.');
+  });
+ }
  const selectedHistory=admin?.history?.find(h=>h.id===statsId),oldCount=admin?.history?.filter(h=>!h.isCurrent).length||0;
  const selectedAttemptCount=selectedHistory?.attemptCount??0;
  async function changeProtocol(kind){
@@ -109,7 +133,7 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
    try{
     const result=await call(kind==='old'?'/delete-old':(kind==='clear'?'/clear/':'/delete/')+id,{confirm:true,...(kind==='old'?{expectedCurrentId:active?.id||''}:{})});
     // Never leave stale statistics on the screen after a successful deletion.
-    setStats(null);
+    setStats(null);setAnonymousReview(null);setAnonymousApproved(false);
     if(kind==='clear')setAdmin(a=>({...a,history:a.history.map(h=>h.id===id?{...h,attemptCount:0}:h)}));
     else{setAdmin(a=>({...a,history:a.history.filter(h=>kind==='old'?h.isCurrent:h.id!==id)}));setStatsId(active?.id||'');}
     setProtocolNotice(kind==='clear'?`${result.deletedAttempts} Anmeldungen einschließlich Quizantworten gelöscht. Protokoll ist leer.`:`${result.deletedShows} ${result.deletedShows===1?'Veröffentlichung':'Veröffentlichungen'} und ${result.deletedAttempts} Anmeldungen entfernt.`);
@@ -152,12 +176,17 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  </form>
  <hr/><h3>Protokolle und Auswertungen</h3><p>Die Auswertung berücksichtigt für die Trainingsschwerpunkte den jeweils ersten Versuch. Wiederholungen bleiben im Protokoll. Show-, Stimmungs-, Feedback- und Protokolldaten werden nach Ende 30 Tage aufbewahrt.</p>
  <section className="ls-protocol-manager">
- <div className="ls-admin-grid"><label>Veröffentlichung<select value={statsId} disabled={busy} onChange={e=>{setStats(null);setStatsId(e.target.value);setProtocolNotice('');setProtocolError('');}}><option value="">Auswählen</option>{admin.history?.map(h=><option key={h.id} value={h.id}>{h.isCurrent?'Aktuell':'Alt'} · {h.surface==='grass'?'Draußen':'Halle'} · {h.title} · {format(h.releaseAt)} · {h.attemptCount??0} Anmeldung(en) · {h.mood?.total??0} Stimm(en) · {h.teamFeedback?.total??0} Feedback(s)</option>)}</select></label><button type="button" className="btn-edit" disabled={busy||!statsId} onClick={()=>run(()=>readStats(statsId))}>Auswertung laden</button></div>
+ <div className="ls-admin-grid"><label>Veröffentlichung<select value={statsId} disabled={busy} onChange={e=>{setStats(null);setStatsId(e.target.value);setProtocolNotice('');setProtocolError('');setAnonymousReview(null);setAnonymousApproved(false);}}><option value="">Auswählen</option>{admin.history?.map(h=><option key={h.id} value={h.id}>{h.isCurrent?'Aktuell':'Alt'} · {h.surface==='grass'?'Draußen':'Halle'} · {h.title} · {format(h.releaseAt)} · {h.attemptCount??0} Anmeldung(en) · {h.mood?.total??0} Stimm(en) · {(h.teamFeedback?.total??0)+(h.lineupFeedback?.total??0)} Feedback(s)</option>)}</select></label><button type="button" className="btn-edit" disabled={busy||!statsId} onClick={()=>run(()=>readStats(statsId))}>Auswertung laden</button></div>
  {selectedHistory&&<div className="ls-protocol-status"><strong>{selectedHistory.isCurrent?'Aktuelle Veröffentlichung':'Alte Veröffentlichung'}</strong><span className={'ls-tag '+(selectedAttemptCount?'warn':'good')}>{selectedAttemptCount===0?'Protokoll leer':selectedAttemptCount+' Anmeldungen'}</span><div className="ls-admin-controls"><button type="button" className="btn-delete" disabled={busy||selectedHistory.canClear===false} onClick={()=>changeProtocol('clear')}>Protokoll leeren</button>{!selectedHistory.isCurrent&&<button type="button" className="btn-delete" disabled={busy} onClick={()=>changeProtocol('delete')}>Alte Veröffentlichung löschen</button>}</div>{selectedHistory.canClear===false&&<small>Die aktuelle Show ist freigeschaltet. Zum Leeren bitte zuerst pausieren.</small>}</div>}
  {oldCount>0&&<div className="ls-protocol-bulk"><span>{oldCount} ältere {oldCount===1?'Veröffentlichung':'Veröffentlichungen'}</span><button type="button" className="btn-delete" disabled={busy} onClick={()=>changeProtocol('old')}>Alle alten Veröffentlichungen löschen</button></div>}
  {protocolNotice&&<p className="ls-tag good ls-protocol-message" role="status">{protocolNotice}</p>}{protocolError&&<p className="login-error" role="alert">{protocolError}</p>}
  </section>
- {selectedHistory&&<><MoodDashboard mood={selectedHistory.mood}/><TeamFeedbackDashboard feedback={selectedHistory.teamFeedback}/></>}
+ {selectedHistory&&<section className="ls-report-export" aria-label="PDF-Auswertung exportieren"><h4>Auswertung als PDF exportieren</h4><div className="ls-admin-controls"><button type="button" className="btn-edit" disabled={busy} onClick={()=>exportReport('summary')}>Kompakte Übersicht</button><button type="button" className="btn-edit" disabled={busy} onClick={()=>exportReport('detail')}>Detailauswertung</button><button type="button" className="btn-save-players" disabled={busy} onClick={()=>exportReport('anonymous')}>Anonymisierte Fassung</button></div><small>Die PDF wird direkt auf deinem Gerät erstellt. Die Detailauswertung enthält Anmeldeprotokolle; die anonymisierte Fassung enthält nur Gesamtwerte und geprüfte Freitexte.</small></section>}
+ {anonymousReview&&<section className="ls-report-review"><h4>Freitexte vor der Weitergabe prüfen</h4><p>Bekannte Namen und einige erkennbare persönliche Angaben wurden entfernt. Prüfe bitte auch Hinweise auf Positionen, Ereignisse oder andere Angaben, die eine Spielerin erkennbar machen könnten.</p>
+ {anonymousReview.rows.map((r,i)=><div className="ls-report-review-row" key={i}><strong>{r.kind==='lineup'?'Startaufstellung':'Teameinteilung'} · {teamFeedbackOptions.find(o=>o.rating===r.rating)?.label}</strong>{['comment','wish'].map(field=><label key={field}>{field==='comment'?'Kommentar':'Wunsch'}<textarea maxLength={700} value={r[field]} disabled={busy} onChange={e=>{const value=e.target.value;setAnonymousReview(old=>({...old,rows:old.rows.map((row,j)=>j===i?{...row,[field]:value}:row)}));setAnonymousApproved(false);}}/></label>)}</div>)}
+ <label className="ls-report-check"><input type="checkbox" checked={anonymousApproved} onChange={e=>setAnonymousApproved(e.target.checked)} disabled={busy}/> Ich habe die Freitexte auf erkennbare persönliche Angaben geprüft.</label>
+ <div className="ls-admin-controls"><button type="button" className="btn-save-players" disabled={busy||!anonymousApproved} onClick={exportReviewed}>Anonymisierte PDF exportieren</button><button type="button" className="btn-edit" disabled={busy} onClick={()=>{setAnonymousReview(null);setAnonymousApproved(false);}}>Abbrechen</button></div></section>}
+ {selectedHistory&&<><MoodDashboard mood={selectedHistory.mood}/><TeamFeedbackDashboard feedback={selectedHistory.teamFeedback}/><TeamFeedbackDashboard kind="lineup" feedback={selectedHistory.lineupFeedback}/></>}
  {stats&&<><h3>Anmeldeprotokoll und Quiz-Auswertung</h3><StatsDashboard stats={stats}/></>}
  </>}
  </section>;
