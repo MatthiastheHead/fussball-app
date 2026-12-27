@@ -15,11 +15,12 @@ function dominant(counts,total){
  const high=Math.max(...counts),top=counts.flatMap((n,i)=>n===high?[i]:[]);
  return top.length===1?options[top[0]].emoji+' '+options[top[0]].label:'Bunt gemischte Stimmung!';
 }
-export default memo(function LineupMood({mood,submitVote}){
+export default memo(function LineupMood({mood,submitVote,onVoteConfirmed}){
  const saved=useRef(loadVote(mood.pollId)),sending=useRef(false);
  const [selected,setSelected]=useState(saved.current.level),[pending,setPending]=useState(false),[error,setError]=useState(''),[result,setResult]=useState(mood);
  const apply=next=>setResult(prev=>next.revision>=prev.revision?next:prev);
  useEffect(()=>{apply(mood);},[mood]);
+ useEffect(()=>{if(selected!==null)onVoteConfirmed?.(mood.pollId);},[selected,mood.pollId,onVoteConfirmed]);
  useEffect(()=>{
   const sync=e=>{if(e.key===key){const fresh=loadVote(mood.pollId);if(fresh.voter){saved.current=fresh;setSelected(fresh.level);}}};
   window.addEventListener('storage',sync);return()=>window.removeEventListener('storage',sync);
@@ -35,17 +36,17 @@ export default memo(function LineupMood({mood,submitVote}){
    if(next.pollId!==mood.pollId)throw new Error('Die Abstimmung wurde geändert.');
    const accepted=Number.isInteger(next.selectedLevel)?next.selectedLevel:level;
    saved.current={...saved.current,level:accepted};storeVote(saved.current);
-   setSelected(accepted);apply(next);
+   setSelected(accepted);apply(next);onVoteConfirmed?.(mood.pollId,true);
   }catch(e){
    const prior=e.data;
-   if(prior?.pollId===mood.pollId&&Number.isInteger(prior.selectedLevel)&&prior.selectedLevel>=0&&prior.selectedLevel<5){saved.current={...saved.current,level:prior.selectedLevel};storeVote(saved.current);setSelected(prior.selectedLevel);apply(prior);}
+   if(prior?.pollId===mood.pollId&&Number.isInteger(prior.selectedLevel)&&prior.selectedLevel>=0&&prior.selectedLevel<5){saved.current={...saved.current,level:prior.selectedLevel};storeVote(saved.current);setSelected(prior.selectedLevel);apply(prior);onVoteConfirmed?.(mood.pollId,true);}
    else setError(e.message||'Stimme konnte nicht gespeichert werden. Versuche es erneut.');
   }
   finally{sending.current=false;setPending(false);}
  }
  const {counts,total}=result;
  return <section className="ls-mood" aria-labelledby="ls-mood-title">
-  <div className="ls-mood-intro"><h2 id="ls-mood-title">Wie gespannt bist du?</h2><p>Wähle deinen Smiley. Deine Stimme ist endgültig!</p></div>
+  <div className="ls-mood-intro"><h2 id="ls-mood-title">Wie gespannt bist du?</h2><p>{selected===null?'Stimme ab, um den Countdown zu sehen. Deine Stimme ist endgültig!':'Deine Stimme ist gespeichert.'}</p></div>
   <div className="ls-mood-options" role="group" aria-label="Deine Spannung">
    {options.map((opt,i)=><button type="button" key={i} style={{'--mood-color':opt.color}} className={'ls-mood-option'+(selected===i?' picked':'')} aria-label={opt.label+' · '+counts[i]+' Stimmen'} aria-pressed={selected===i} disabled={pending||selected!==null} onClick={()=>vote(i)} title={opt.label}>
     <span className="ls-mood-emoji" aria-hidden="true">{opt.emoji}</span><span className="ls-mood-label">{opt.label}</span><strong>{total?Math.round(counts[i]/total*100):0}%</strong>

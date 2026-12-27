@@ -9,3 +9,8 @@ export function halfPitchCoordinates(player){
  const x=Number(player.x),y=Number(player.y);
  return {left:clamp(Number.isFinite(x)?x:50,12,88)+'%',top:clamp(Number.isFinite(y)?(y-18)*1.06+13:50,13,88)+'%'};
 }
+
+// Poll-gated countdown: a saved vote must belong to this exact publication.
+export function canViewReleaseCountdown(status,votedPollId){
+ return status?.status==='scheduled'&&(!status.mood||status.mood.pollId===votedPollId);
+}
