@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
+import LineupShow from './LineupShow.jsx'
 
 const normalizeRosterNavigation = () => {
   document.querySelectorAll('.settings-category-grid button').forEach((button) => {
@@ -29,7 +30,7 @@ observer.observe(document.documentElement, { childList: true, subtree: true })
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <App />
+    {/^\/mannschaftskader\/?$/i.test(window.location.pathname) ? <LineupShow /> : <App />}
   </React.StrictMode>
 )
 

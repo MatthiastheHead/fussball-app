@@ -1178,6 +1178,7 @@ app.post('/checklists', requireAccess('checklists'), async (req, res) => {
 });
 
 require('./squadRoutes')({ app, Squad: require('./models/Squad'), Player, Training, requireAccess, requireAdmin });
+require('./lineupShowRoutes')({ app, Show: require('./models/LineupShow'), Attempt: require('./models/LineupAttempt'), Squad, Player, requireAdmin, secret: recoveryEncryptionKey });
 registerTaskRoutes({ app, Task, User, requireAccess, mongoose });
 registerReceiptRoutes({ app, mongoose, TeamCash, CashReceipt, requireAccess });
 require('./cashRemovalRoutes')({ app, mongoose, TeamCash, CashReceipt, requireCashPermission });

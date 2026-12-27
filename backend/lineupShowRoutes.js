@@ -1,0 +1,86 @@
+const { randomBytes } = require('crypto');
+const { defaultQuestions,DEFAULT_HINT,digest,tokenHash,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,fail } = require('./lineupShowUtils');
+module.exports=function register({app,Show,Attempt,Squad,Player,requireAdmin,secret}) {
+ const wrap=fn=>async(req,res)=>{res.set('Cache-Control','no-store');try{await fn(req,res);}catch(e){res.status(e.status||500).json({error:e.status?e.message:'Mannschaftskader konnte nicht verarbeitet werden. Bitte erneut versuchen.'});}};
+ const latest=()=>Show.findOne({}).sort({createdAt:-1,_id:-1}).lean();
+ const adminView=s=>s?{id:String(s._id),eventId:s.eventId,title:s.title,date:s.date,releaseAt:s.releaseAt,closeAt:s.closeAt,paused:s.paused,hint:s.hint,questions:s.questions,teams:s.teams,registered:s.players.length}:null;
+ const publicPath='/lineup-show', adminPath='/lineup-show/admin';
+ const failures=new Map();
+ function limit(req){
+  const key=req.ip||'unknown',now=Date.now();
+  for(const [k,v] of failures) if(v.end<now) failures.delete(k);
+  let row=failures.get(key);if(!row){if(failures.size>=10000)fail('Bitte später erneut versuchen.',429);row={end:now+10*60*1000,count:0,total:0};failures.set(key,row);}
+  if(row.count>=12||row.total>=40) fail('Zu viele Anmeldeversuche. Bitte warte einige Minuten.',429);
+  row.total++;return row;
+ }
+ async function active(){
+  const show=await latest();if(state(show)!=='open')fail('Die Mannschaftskader-Show ist nicht freigeschaltet.',403);return show;
+ }
+ async function attemptFor(req,show) {
+  const token=String(req.body?.token||'');if(!/^[a-f0-9]{64}$/.test(token))fail('Bitte erneut anmelden.',401);
+  const a=await Attempt.findOne({showId:String(show._id),tokenHash:tokenHash(token),expiresAt:{$gt:new Date()}}).lean();
+  if(!a)fail('Bitte erneut anmelden.',401);return a;
+ }
+ app.get(publicPath+'/status',wrap(async(_req,res)=>res.json(publicStatus(await latest()))));
+ app.post(publicPath+'/login',wrap(async(req,res)=>{
+  const show=await active(), row=limit(req);
+  const name=typeof req.body?.name==='string'?req.body.name.trim():'',year=String(req.body?.year||'');
+  const hash=name.length>0&&name.length<=50&&/^\d{4}$/.test(year)?digest(secret,show._id,name,year):'';
+  const player=show.players.find(p=>p.digest===hash);
+  if(!player){row.count++;fail('Vorname oder Geburtsjahr stimmt nicht.',401);}
+  const token=randomBytes(32).toString('hex'), now=new Date();
+  const a=await Attempt.create({showId:String(show._id),playerId:player.id,tokenHash:tokenHash(token),loggedInAt:now,answers:[],answeredAt:[],expiresAt:new Date(+new Date(show.closeAt)+30*86400000)});
+  res.json({token,...publicAttempt(show,a)});
+ }));
+ app.post(publicPath+'/session',wrap(async(req,res)=>{const show=await active(),a=await attemptFor(req,show);res.json(publicAttempt(show,a));}));
+ app.post(publicPath+'/answer',wrap(async(req,res)=>{
+  const show=await active(),a=await attemptFor(req,show),{index,answer}=req.body||{};
+  if(!Number.isInteger(index)||index<0||index>=show.questions.length||!Number.isInteger(answer)||answer<0||answer>2)fail('Ungültige Antwort.');
+  if(index<a.answers.length)return res.json(publicAttempt(show,a));
+  if(index!==a.answers.length)fail('Bitte die Fragen der Reihe nach beantworten.');
+  const saved=await Attempt.findOneAndUpdate({_id:a._id,['answers.'+index]:{$exists:false}},{$push:{answers:answer,answeredAt:new Date()}},{new:true}).lean();
+  if(!saved)fail('Antwort wurde bereits gespeichert. Bitte neu laden.',409);
+  res.json(publicAttempt(show,saved));
+ }));
+ app.post(publicPath+'/reveal',wrap(async(req,res)=>{
+  const show=await active(),a=await attemptFor(req,show);
+  if(a.answers.length!==show.questions.length)fail('Bitte zuerst alle sieben Fragen beantworten.');
+  const saved=a.revealedAt?a:await Attempt.findOneAndUpdate({_id:a._id,revealedAt:{$exists:false}},{$set:{revealedAt:new Date()}},{new:true}).lean();
+  res.json(publicAttempt(show,saved||await Attempt.findById(a._id).lean()));
+ }));
+ app.get(adminPath,requireAdmin,wrap(async(_req,res)=>{
+  const [show,history]=await Promise.all([latest(),Show.find({}).sort({createdAt:-1,_id:-1}).limit(30).select('title date releaseAt closeAt paused').lean()]);
+  res.json({active:adminView(show),history:history.map(x=>({id:String(x._id),title:x.title,date:x.date,releaseAt:x.releaseAt,closeAt:x.closeAt,paused:x.paused})),defaults:defaultQuestions,defaultHint:DEFAULT_HINT});
+ }));
+ app.post(adminPath+'/publish',requireAdmin,wrap(async(req,res)=>{
+  const input=req.body||{}, current=await latest();
+  if(String(current?._id||'')!==String(input.expectedId||''))fail('Die Veröffentlichung wurde inzwischen geändert. Bitte neu laden.',409);
+  const time=windowFields(input),quiz=questions(input.questions);
+  const hint=String(input.hint||'').trim();if(!hint||hint.length>1000)fail('Bitte einen Hinweis eintragen.');
+  const doc=await Squad.findOne({key:'squads'}).lean(),event=doc?.hallEvents?.find(e=>String(e._id)===String(input.eventId));
+  if(!event)fail('Turnier nicht gefunden.',404);
+  const people=await Player.find({isTrainer:{$ne:true}}).select('name inactive').lean();
+  const profiles=doc.profiles||[];
+  const candidates=[...people.map(p=>({...profiles.find(c=>c.playerId===String(p._id)),id:'p:'+p._id,name:p.name,inactive:p.inactive})),...profiles.filter(p=>!p.playerId).map(p=>({...p,id:'g:'+p._id}))];
+  const show=new Show({eventId:String(event._id),...time,expiresAt:new Date(+time.closeAt+30*86400000),hint,questions:quiz,createdBy:req.auth.username});
+  Object.assign(show,snapshot(event,candidates,secret,show._id));
+  // Publish creates an immutable quiz/lineup version; previous logs remain available.
+  await show.save();if(current)await Show.findByIdAndUpdate(current._id,{$set:{paused:true}});res.json({active:adminView(show.toObject())});
+ }));
+ app.post(adminPath+'/settings',requireAdmin,wrap(async(req,res)=>{
+  const s=await latest();if(!s||String(s._id)!==String(req.body?.id))fail('Bitte neu laden.',409);
+  const fields={paused:req.body.paused===true};
+  if(req.body.releaseAt||req.body.closeAt){Object.assign(fields,windowFields(req.body));fields.expiresAt=new Date(+fields.closeAt+30*86400000);}
+  const updated=await Show.findByIdAndUpdate(s._id,{$set:fields},{new:true}).lean();if(fields.expiresAt)await Attempt.updateMany({showId:String(s._id)},{$set:{expiresAt:fields.expiresAt}});res.json({active:adminView(updated)});
+ }));
+ app.get(adminPath+'/statistics/:id',requireAdmin,wrap(async(req,res)=>{
+  if(!/^[a-f0-9]{24}$/i.test(req.params.id))fail('Ungültige Veröffentlichung.');
+  const s=await Show.findById(req.params.id).lean();if(!s)fail('Veröffentlichung nicht gefunden.',404);
+  const attempts=await Attempt.find({showId:String(s._id),expiresAt:{$gt:new Date()}}).sort({loggedInAt:-1,_id:-1}).select('playerId loggedInAt answers answeredAt revealedAt').lean();
+  res.json({show:adminView(s),...statistics(s,attempts)});
+ }));
+ app.post(adminPath+'/clear/:id',requireAdmin,wrap(async(req,res)=>{
+  if(!/^[a-f0-9]{24}$/i.test(req.params.id)||req.body?.confirm!==true)fail('Bitte Löschung bestätigen.');
+  await Attempt.deleteMany({showId:req.params.id});res.json({ok:true});
+ }));
+};

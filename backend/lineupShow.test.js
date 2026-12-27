@@ -1,0 +1,71 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {defaultQuestions,DEFAULT_HINT,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,digest}=require('./lineupShowUtils');
+const Show=require('./models/LineupShow'),Attempt=require('./models/LineupAttempt');
+const secret=Buffer.from('test-only'),showId='111111111111111111111111';
+const players=Array.from({length:6},(_,i)=>({id:'p:'+i,name:'Test'+i,fullName:'Test'+i+' Example',birthDate:'2015-01-01',number:String(i+1)}));
+const event={title:'Testturnier',date:'2026-12-28',time:'13:30',status:'proposal',teams:[{formation:'2-2',fieldPlayers:4,captainId:'p:1',lineup:players.map((p,i)=>({personId:p.id,role:i===0?'keeper':i===5?'bench':'field',position:i===0?'TW':'LV',x:20+i*10,y:20+i*10}))}]};
+const now=Date.now();
+const show={_id:showId,eventId:'test',...snapshot(event,players,secret,showId),questions:questions(defaultQuestions),hint:DEFAULT_HINT,releaseAt:new Date(now-1000),closeAt:new Date(now+600000),expiresAt:new Date(now+30*86400000)};
+test('Quiz enthält genau sieben auswertbare Fragen mit einer richtigen Antwort',()=>{
+ assert.equal(questions(defaultQuestions).length,7);
+ assert.throws(()=>questions(defaultQuestions.slice(1)));
+ assert.throws(()=>questions(defaultQuestions.map((q,i)=>i===0?{...q,correct:3}:q)));
+});
+test('Freigabe ist serverseitig, vor Freigabe und bei Pause kein Kader oder Fragen',()=>{
+ assert.equal(state(show,now),'open');
+ const scheduled=publicStatus({...show,releaseAt:new Date(now+10000)},now);
+ assert.equal(scheduled.status,'scheduled');assert.equal(scheduled.teams,undefined);assert.equal(scheduled.questions,undefined);assert.equal(scheduled.title,undefined);
+ assert.equal(publicStatus({...show,paused:true}).status,'closed');
+ assert.equal(publicStatus({...show,closeAt:new Date(now-1000)}).status,'closed');
+ assert.throws(()=>windowFields({releaseAt:new Date(now+1000),closeAt:new Date(now-1000)}));
+});
+test('Startaufstellung vollständig, keine doppelten Codes und keine Roh-Geburtsdaten im Snapshot',()=>{
+ assert.equal(show.teams[0].lineup.length,6);assert.equal(show.players[0].digest,digest(secret,showId,'TEST0','2015'));
+ assert.equal(show.teams[0].lineup[0].name,'Test0');assert.equal(show.players[0].name,'Test0 Example');
+ assert.equal(JSON.stringify(show).includes('2015-01-01'),false);
+ assert.throws(()=>snapshot({...event,teams:[{...event.teams[0],lineup:event.teams[0].lineup.slice(1)}]},players,secret,showId));
+ assert.throws(()=>snapshot(event,players.map((p,i)=>i===0?{...p,birthDate:''}:p),secret,showId));
+ assert.throws(()=>snapshot(event,players.map((p,i)=>i===1?{...p,name:'Test0'}:p),secret,showId));
+});
+test('Quiz und Antworten werden getrennt, Teams nur nach Öffnung, keine Codes oder IDs im Spielerpayload',()=>{
+ const empty=publicAttempt(show,{answers:[]});assert.equal(empty.hint,undefined);assert.equal(empty.teams,undefined);assert.equal(empty.questions[0].correct,undefined);assert.equal(empty.questions[0].explanation,undefined);assert.equal(empty.players,undefined);
+ const completed=publicAttempt(show,{answers:show.questions.map(q=>q.correct)});assert.equal(completed.complete,true);assert.equal(completed.hint,DEFAULT_HINT);assert.equal(completed.teams,undefined);
+ const opened=publicAttempt(show,{answers:show.questions.map(q=>q.correct),revealedAt:new Date()});assert.equal(opened.teams.length,1);assert.equal(JSON.stringify(opened).includes(show.players[0].digest),false);
+});
+test('Anmeldeprotokoll, Erstversuch pro Frage, Abschluss und Ansicht getrennt',()=>{
+ const stat=statistics(show,[{playerId:'p:0',loggedInAt:new Date(now),answers:[1,2,0,1,2,0,1],revealedAt:new Date(now)},{playerId:'p:0',loggedInAt:new Date(now-1000),answers:[0]},{playerId:'p:1',loggedInAt:new Date(now),answers:[]}]);
+ assert.equal(stat.participants,2);assert.equal(stat.completed,1);assert.equal(stat.revealed,1);assert.equal(stat.questionStats[0].answered,1);assert.equal(stat.questionStats[0].correct,0);assert.equal(stat.people[2].attempts.length,0);
+});
+test('Datenmodelle haben Ablaufindex und persistieren die Auswertung',async()=>{
+ const model=new Show(show);await model.validate();assert.equal(model.players.length,6);assert.ok(Show.schema.indexes().some(([k,o])=>k.expiresAt===1&&o.expireAfterSeconds===0));
+ const a=new Attempt({showId,playerId:'p:0',tokenHash:'test',loggedInAt:new Date(),expiresAt:new Date(now+30000)});await a.validate();assert.equal(a.answers.length,0);assert.ok(Attempt.schema.indexes().some(([k,o])=>k.expiresAt===1&&o.expireAfterSeconds===0));
+});
+test('HTTP handler protects admin, enforces order and only reveals after all seven, records repeat attempts',async()=>{
+ const routes={},app={get:(p,...h)=>routes['GET '+p]=h,post:(p,...h)=>routes['POST '+p]=h};
+ const records=[];
+ const query=value=>({lean:async()=>value,sort(){return this;},select(){return this;},limit(){return this;}});
+ const admin=(req,res,next)=>req.auth?.isAdmin?next():res.status(403).json({error:'Nur Admins'});
+ const showMock={...show,_id:showId};
+ const attempts={
+  create:async d=>{const a={...d,_id:String(records.length+1)};records.push(a);return a;},
+  findOne:f=>query(records.find(a=>a.showId===f.showId&&a.tokenHash===f.tokenHash)),
+  findOneAndUpdate:(f,u)=>{const a=records.find(r=>r._id===f._id);if(!a)return query(null);if(u.$push){a.answers.push(u.$push.answers);a.answeredAt.push(u.$push.answeredAt);}if(u.$set)Object.assign(a,u.$set);return query(a);},
+  findById:id=>query(records.find(a=>a._id===id)),
+  find:()=>query([...records].reverse()),deleteMany:async()=>{records.length=0;},
+ };
+ require('./lineupShowRoutes')({app,Show:{findOne:()=>query(showMock),find:()=>query([showMock]),findById:()=>query(showMock)},Attempt:attempts,Squad:{},Player:{},requireAdmin:admin,secret});
+ function invoke(method,path,body={},auth=null,params={}){return new Promise(resolve=>{const req={body,auth,params,ip:'example-test'},res={code:200,set(){return this;},status(c){this.code=c;return this;},json(data){resolve({code:this.code,data});}};const handlers=routes[method+' /lineup-show'+path];let pos=0;const next=()=>handlers[pos++](req,res,next);next();});}
+ assert.equal((await invoke('GET','/admin')).code,403);
+ assert.equal((await invoke('GET','/admin/statistics/:id',{},null,{id:showId})).code,403);
+ assert.equal((await invoke('POST','/login',{name:'Test0',year:'2014'})).code,401);
+ showMock.paused=true;assert.equal((await invoke('POST','/login',{name:'Test0',year:'2015'})).code,403);showMock.paused=false;
+ const login=await invoke('POST','/login',{name:' Test0 ',year:'2015'});assert.equal(login.code,200);assert.equal(login.data.teams,undefined);const token=login.data.token;
+ assert.equal((await invoke('POST','/reveal',{token})).code,400);
+ assert.equal((await invoke('POST','/answer',{token,index:2,answer:0})).code,400);
+ assert.equal((await invoke('POST','/answer',{token:'bad',index:0,answer:0})).code,401);
+ for(let i=0;i<7;i++){const a=await invoke('POST','/answer',{token,index:i,answer:show.questions[i].correct});assert.equal(a.code,200);assert.equal(a.data.answers.length,i+1);assert.equal(a.data.teams,undefined);}
+ const reveal=await invoke('POST','/reveal',{token});assert.equal(reveal.code,200);assert.equal(reveal.data.teams.length,1);assert.ok(records[0].revealedAt);
+ const again=await invoke('POST','/login',{name:'Test0',year:'2015'});assert.equal(again.code,200);assert.notEqual(again.data.token,token);
+ const stat=await invoke('GET','/admin/statistics/:id',{}, {isAdmin:true},{id:showId});assert.equal(stat.data.people[0].attempts.length,2);assert.equal(stat.data.revealed,1);assert.equal(stat.data.questionStats[0].correct,1);
+});
