@@ -1,6 +1,6 @@
 {
   "name": "fussball-backend",
-  "version": "12.9.11",
+  "version": "12.9.12",
   "description": "Backend für Fußball-App mit MongoDB",
   "main": "server.js",
   "scripts": {

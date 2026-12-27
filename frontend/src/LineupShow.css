@@ -107,6 +107,8 @@
 
 .lineup-show .ls-mood-option:disabled{cursor:default;opacity:1}.lineup-show .ls-mood-option.picked:disabled{border-color:var(--mood-color);box-shadow:0 0 0 2px var(--mood-color)}
 
-.ls-scheduled-release{margin-top:24px}.lineup-show .ls-scheduled-release>p:first-child{margin:0 0 8px;font-weight:650}.ls-scheduled-release .ls-release-clock{margin-top:14px}
+.ls-scheduled-release{margin-top:24px}.lineup-show .ls-scheduled-release>p:first-of-type{margin:0 0 8px;font-weight:650}.ls-scheduled-release .ls-release-clock{margin-top:14px}
 
 .ls-scheduled-release{scroll-margin-top:90px;animation:ls-stage-enter .45s both}@media(prefers-reduced-motion:reduce){.ls-scheduled-release{animation:none}}
+
+.lineup-show .ls-release-teaser{max-width:540px;margin:0 auto 12px;color:#aeeaff;font-size:clamp(20px,5vw,27px);line-height:1.26;font-weight:800;text-wrap:balance}
