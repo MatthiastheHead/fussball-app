@@ -106,3 +106,5 @@
 .ls-admin-mood-value{min-width:53px;display:grid;gap:3px;text-align:right;font-variant-numeric:tabular-nums}.ls-admin-mood-value strong{font-size:15px;color:#213951}.ls-admin-mood-value small{font-size:11px;color:#405b77;white-space:nowrap}
 
 .lineup-show .ls-mood-option:disabled{cursor:default;opacity:1}.lineup-show .ls-mood-option.picked:disabled{border-color:var(--mood-color);box-shadow:0 0 0 2px var(--mood-color)}
+
+.ls-scheduled-release{margin-top:24px}.lineup-show .ls-scheduled-release>p:first-child{margin:0 0 8px;font-weight:650}.ls-scheduled-release .ls-release-clock{margin-top:14px}
