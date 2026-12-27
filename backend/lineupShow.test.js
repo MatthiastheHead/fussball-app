@@ -63,7 +63,7 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
   findOne:f=>query(records.find(a=>a.showId===f.showId&&a.tokenHash===f.tokenHash)),
   findOneAndUpdate:(f,u)=>{const a=records.find(r=>r._id===f._id);if(!a)return query(null);if(u.$push){a.answers.push(u.$push.answers);a.answeredAt.push(u.$push.answeredAt);}if(u.$set)Object.assign(a,u.$set);return query(a);},
   findById:id=>query(records.find(a=>a._id===id)),
-  find:()=>query([...records].reverse()),deleteMany:async()=>{records.length=0;},
+  find:()=>query([...records].reverse()),countDocuments:async f=>records.filter(r=>r.showId===f.showId).length,deleteMany:async()=>{records.length=0;},
  };
  require('./lineupShowRoutes')({app,Show:{findOne:()=>query(showMock),find:()=>query([showMock]),findById:()=>query(showMock)},Attempt:attempts,Trainer,Squad:{findOne:()=>query({profiles:liveProfiles})},Player:{find:f=>{if(f._id){photoQueries++;assert.deepEqual(f._id.$in,[legacyId]);return query([{_id:legacyId,photo:samplePhoto}]);}assert.equal(f.inactive.$ne,true);return query([{_id:outsideId,name:'TestOutside',inactive:false},{_id:inactiveId,name:'TestInactive',inactive:true}]);}},requireAdmin:admin,secret});
  function invoke(method,path,body={},auth=null,params={}){return new Promise(resolve=>{const req={body,auth,params,ip:'example-test'},res={code:200,set(){return this;},status(c){this.code=c;return this;},json(data){resolve({code:this.code,data});}};const handlers=routes[method+' /lineup-show'+path];let pos=0;const next=()=>handlers[pos++](req,res,next);next();});}

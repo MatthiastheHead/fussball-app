@@ -38,6 +38,7 @@ function StatsDashboard({stats}) {
 export default function LineupShowAdmin({request,events=[],games=[],candidates=[],initialSelection}){
  const [admin,setAdmin]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[form,setForm]=useState(emptyForm),[stats,setStats]=useState(null),[statsId,setStatsId]=useState(''),[period,setPeriod]=useState({releaseAt:'',closeAt:''});
  const [trainerName,setTrainerName]=useState(''),[trainerYear,setTrainerYear]=useState('');
+ const [protocolNotice,setProtocolNotice]=useState(''),[protocolError,setProtocolError]=useState('');
  const active=admin?.active;
  const allEvents=[...events.map(e=>({...e,surface:'hall'})),...games.map(g=>({_id:g._id,title:'Spiel gegen '+g.opponent,date:g.date,time:g.time,status:'confirmed',teams:[g],surface:'grass'}))].sort((a,b)=>a.date.localeCompare(b.date));
  const selectable=allEvents.filter(e=>e.status!=='history');
@@ -45,7 +46,28 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  async function load(){const r=await call('');setAdmin(r);return r;}
  useEffect(()=>{let mounted=true;(async()=>{try{const r=await call('');if(!mounted)return;setAdmin(r);const current=r.active;const event=selectPresentationEvent(selectable,current,initialSelection,today());const surface=event?.surface||initialSelection?.surface||'hall';setForm({eventId:event?._id||'',surface,showPhotos:current?.showPhotos!==false,releaseAt:'',closeAt:event?event.date+'T23:59':'',...defaultsFor(r,surface),...(current&&current.eventId===event?._id&&(current.surface||'hall')===surface?{hint:current.hint,questions:structuredClone(current.questions)}:{})});if(current){setPeriod({releaseAt:localValue(current.releaseAt),closeAt:localValue(current.closeAt)});setStatsId(current.id);}}catch(e){if(mounted)setError(e.message);}})();return()=>{mounted=false;};},[]);
  async function run(fn){if(busy)return;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}
- async function readStats(id){if(!id)return;setStats(await call('/statistics/'+id));setStatsId(id);}
+ async function readStats(id){if(!id)return;const r=await call('/statistics/'+id);setStats(r);setStatsId(id);setAdmin(a=>({...a,history:a.history.map(h=>h.id===id?{...h,attemptCount:r.attemptCount}:h)}));}
+ const selectedHistory=admin?.history?.find(h=>h.id===statsId),oldCount=admin?.history?.filter(h=>!h.isCurrent).length||0;
+ const selectedAttemptCount=selectedHistory?.attemptCount??0;
+ async function changeProtocol(kind){
+  if(busy)return;
+  const id=statsId,selected=selectedHistory;
+  if(kind!=='old'&&!selected)return;
+  const question=kind==='clear'?`Alle Anmeldungen und Quizantworten für „${selected.title}“ endgültig löschen? Die Veröffentlichung bleibt bestehen.`:kind==='delete'?`Die alte Veröffentlichung „${selected.title}“ einschließlich Anmeldungen und Quizantworten endgültig entfernen?`:`Alle ${oldCount} älteren Veröffentlichungen einschließlich ihrer Protokolle endgültig entfernen? Die aktuelle bleibt erhalten.`;
+  if(!window.confirm(question))return;
+  setProtocolNotice('');setProtocolError('');
+  await run(async()=>{
+   try{
+    const result=await call(kind==='old'?'/delete-old':(kind==='clear'?'/clear/':'/delete/')+id,{confirm:true,...(kind==='old'?{expectedCurrentId:active?.id||''}:{})});
+    // Never leave stale statistics on the screen after a successful deletion.
+    setStats(null);
+    if(kind==='clear')setAdmin(a=>({...a,history:a.history.map(h=>h.id===id?{...h,attemptCount:0}:h)}));
+    else{setAdmin(a=>({...a,history:a.history.filter(h=>kind==='old'?h.isCurrent:h.id!==id)}));setStatsId(active?.id||'');}
+    setProtocolNotice(kind==='clear'?`${result.deletedAttempts} Anmeldungen einschließlich Quizantworten gelöscht. Protokoll ist leer.`:`${result.deletedShows} ${result.deletedShows===1?'Veröffentlichung':'Veröffentlichungen'} und ${result.deletedAttempts} Anmeldungen entfernt.`);
+    try{const fresh=await load();if(kind==='clear'&&fresh.history.some(h=>h.id===id))setStatsId(id);else if(kind!=='clear')setStatsId(fresh.active?.id||'');}catch{setProtocolError('Löschung war erfolgreich. Die Liste konnte nicht neu geladen werden. Bitte aktualisieren.');}
+   }catch(e){setProtocolError(e.message);}
+  });
+ }
  function setQuestion(i,patch){setForm(f=>({...f,questions:f.questions.map((q,n)=>n===i?{...q,...patch}:q)}));}
  const chosen=selectable.find(e=>e._id===form.eventId&&e.surface===form.surface);
  const missing=chosen?chosen.teams.flatMap((t,i)=>[...(chosen.surface==='hall'&&chosen.date==='2026-12-28'&&/hattorf/i.test(chosen.title)&&t.formation!=='1-2-1'?['Team '+(i+1)+': Für Hattorf bitte 1:2:1 im Hallenkader speichern']:[]),...(t.lineup.filter(p=>p.role==='keeper').length!==1||t.lineup.filter(p=>p.role==='field').length!==t.fieldPlayers?['Team '+(i+1)+': Startaufstellung unvollständig']:[]),...t.lineup.filter(p=>!/^\d{4}-/.test(candidates.find(c=>c.id===p.personId)?.birthDate||'')).map(p=>p.name+': Geburtsjahr fehlt')]):[];
@@ -80,8 +102,13 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  <button type="submit" className="btn-save-players" disabled={busy||!chosen||missing.length>0||form.questions.length!==7}>Show speichern und Freischaltung planen</button>
  </form>
  <hr/><h3>Anmeldeprotokoll und Quiz-Auswertung</h3><p>Die Auswertung berücksichtigt für die Trainingsschwerpunkte den jeweils ersten Versuch. Wiederholungen bleiben im Protokoll. Show- und Protokolldaten werden nach Ende 30 Tage aufbewahrt.</p>
- <div className="ls-admin-grid"><label>Veröffentlichung<select value={statsId} onChange={e=>{setStats(null);setStatsId(e.target.value);}}><option value="">Auswählen</option>{admin.history?.map(h=><option key={h.id} value={h.id}>{h.surface==='grass'?'Draußen':'Halle'} · {h.title} · {format(h.releaseAt)}</option>)}</select></label><button type="button" className="btn-edit" disabled={busy||!statsId} onClick={()=>run(()=>readStats(statsId))}>Auswertung laden</button></div>
- {stats&&<><StatsDashboard stats={stats}/><button type="button" className="btn-delete" disabled={busy} onClick={()=>{if(window.confirm('Alle Anmelde- und Antwortdaten dieser Veröffentlichung endgültig löschen?'))run(async()=>{await call('/clear/'+stats.show.id,{confirm:true});await readStats(stats.show.id);});}}>Protokoll löschen</button></>}
+ <section className="ls-protocol-manager">
+ <div className="ls-admin-grid"><label>Veröffentlichung<select value={statsId} disabled={busy} onChange={e=>{setStats(null);setStatsId(e.target.value);setProtocolNotice('');setProtocolError('');}}><option value="">Auswählen</option>{admin.history?.map(h=><option key={h.id} value={h.id}>{h.isCurrent?'Aktuell':'Alt'} · {h.surface==='grass'?'Draußen':'Halle'} · {h.title} · {format(h.releaseAt)} · {h.attemptCount??0} Anmeldung(en)</option>)}</select></label><button type="button" className="btn-edit" disabled={busy||!statsId} onClick={()=>run(()=>readStats(statsId))}>Auswertung laden</button></div>
+ {selectedHistory&&<div className="ls-protocol-status"><strong>{selectedHistory.isCurrent?'Aktuelle Veröffentlichung':'Alte Veröffentlichung'}</strong><span className={'ls-tag '+(selectedAttemptCount?'warn':'good')}>{selectedAttemptCount===0?'Protokoll leer':selectedAttemptCount+' Anmeldungen'}</span><div className="ls-admin-controls"><button type="button" className="btn-delete" disabled={busy||selectedHistory.canClear===false} onClick={()=>changeProtocol('clear')}>Protokoll leeren</button>{!selectedHistory.isCurrent&&<button type="button" className="btn-delete" disabled={busy} onClick={()=>changeProtocol('delete')}>Alte Veröffentlichung löschen</button>}</div>{selectedHistory.canClear===false&&<small>Die aktuelle Show ist freigeschaltet. Zum Leeren bitte zuerst pausieren.</small>}</div>}
+ {oldCount>0&&<div className="ls-protocol-bulk"><span>{oldCount} ältere {oldCount===1?'Veröffentlichung':'Veröffentlichungen'}</span><button type="button" className="btn-delete" disabled={busy} onClick={()=>changeProtocol('old')}>Alle alten Veröffentlichungen löschen</button></div>}
+ {protocolNotice&&<p className="ls-tag good ls-protocol-message" role="status">{protocolNotice}</p>}{protocolError&&<p className="login-error" role="alert">{protocolError}</p>}
+ </section>
+ {stats&&<StatsDashboard stats={stats}/>}
  </>}
  </section>;
 }

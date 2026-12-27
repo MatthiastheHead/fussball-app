@@ -54,6 +54,8 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   if(!player&&!trainer){row.count++;fail('Vorname oder Geburtsjahr stimmt nicht.',401);}
   const token=randomBytes(32).toString('hex'), now=new Date();
   const a=await Attempt.create({showId:String(show._id),playerId:player?player.id:'trainer:'+trainer.key,trainer:!!trainer,trainerName:trainer?.name||'',playerName:player?.name||'',tokenHash:tokenHash(token),loggedInAt:now,answers:[],answeredAt:[],expiresAt:new Date(+new Date(show.closeAt)+30*86400000)});
+  const current=await latest();
+  if(String(current?._id)!==String(show._id)||state(current)!=='open'){await Attempt.deleteOne({_id:a._id});fail('Die Mannschaftskader-Show ist nicht mehr freigeschaltet.',403);}
   res.json({token,...publicAttempt(show,a)});
  }));
  app.post(publicPath+'/session',wrap(async(req,res)=>{const show=await active(),a=await attemptFor(req,show);res.json(await responseFor(show,a));}));
@@ -78,9 +80,30 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   const saved=a.revealedAt?a:await Attempt.findOneAndUpdate({_id:a._id,revealedAt:{$exists:false}},{$set:{revealedAt:new Date()}},{new:true}).lean();
   res.json(await responseFor(show,saved||await Attempt.findById(a._id).lean()));
  }));
+ // Delete exactly the requested publication IDs. Confirm the result in MongoDB,
+ // including expired attempts which could still be waiting for the TTL cleanup.
+ const validShowId=id=>typeof id==='string'&&/^[a-f0-9]{24}$/i.test(id);
+ async function clearAttempts(ids){
+  if(!ids.length)return 0;
+  const filter={showId:{$in:ids}},result=await Attempt.deleteMany(filter);
+  if(result?.acknowledged===false||await Attempt.countDocuments(filter)!==0)fail('Protokoll konnte nicht vollständig gelöscht werden. Bitte erneut versuchen.',503);
+  return result?.deletedCount||0;
+ }
+ async function deleteOldPublications(ids){
+  if(!ids.length)return {ok:true,deletedShows:0,deletedAttempts:0};
+  const initial=await clearAttempts(ids),filter={_id:{$in:ids}};
+  const result=await Show.deleteMany(filter);
+  if(result?.acknowledged===false||await Show.countDocuments(filter)!==0)fail('Alte Veröffentlichung konnte nicht vollständig entfernt werden. Bitte erneut versuchen.',503);
+  // Idempotent second pass also cleans up a request that completed just before removal.
+  const extra=await clearAttempts(ids);
+  return {ok:true,deletedShows:result?.deletedCount||0,deletedAttempts:initial+extra};
+ }
  app.get(adminPath,requireAdmin,wrap(async(_req,res)=>{
-  const [show,history,trainers]=await Promise.all([latest(),Show.find({}).sort({createdAt:-1,_id:-1}).limit(30).select('title date releaseAt closeAt paused surface').lean(),trainerList()]);
-  res.json({active:adminView(show?await showWithPhotos(show).catch(()=>withShowPhotos(show)):null),history:history.map(x=>({id:String(x._id),title:x.title,date:x.date,surface:x.surface||'hall',releaseAt:x.releaseAt,closeAt:x.closeAt,paused:x.paused})),defaults:defaultQuestions,grassDefaults:grassQuestions,defaultHint:DEFAULT_HINT,grassHint:DEFAULT_GRASS_HINT,trainers});
+  const [show,history,trainers]=await Promise.all([latest(),Show.find({}).sort({createdAt:-1,_id:-1}).select('title date releaseAt closeAt paused surface').lean(),trainerList()]);
+  const ids=history.map(x=>String(x._id));
+  const counts=ids.length?await Attempt.aggregate([{$match:{showId:{$in:ids}}},{$group:{_id:'$showId',count:{$sum:1}}}]):[];
+  const byId=new Map(counts.map(x=>[String(x._id),x.count]));
+  res.json({active:adminView(show?await showWithPhotos(show).catch(()=>withShowPhotos(show)):null),history:history.map(x=>({id:String(x._id),title:x.title,date:x.date,surface:x.surface||'hall',releaseAt:x.releaseAt,closeAt:x.closeAt,paused:x.paused,isCurrent:String(x._id)===String(show?._id),attemptCount:byId.get(String(x._id))||0,canClear:String(x._id)!==String(show?._id)||state(x)!=='open'})),defaults:defaultQuestions,grassDefaults:grassQuestions,defaultHint:DEFAULT_HINT,grassHint:DEFAULT_GRASS_HINT,trainers});
  }));
  app.post(adminPath+'/trainers',requireAdmin,wrap(async(req,res)=>{
   const fields=trainerCredential(req.body,secret);
@@ -121,10 +144,28 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   const s=await Show.findById(req.params.id).lean();if(!s)fail('Veröffentlichung nicht gefunden.',404);
   const attempts=await Attempt.find({showId:String(s._id),expiresAt:{$gt:new Date()}}).sort({loggedInAt:-1,_id:-1}).select('playerId playerName trainer trainerName loggedInAt answers answeredAt teamsShownAt revealedAt').lean();
   const current=await latest();const eligible=String(current?._id)===String(s._id)?await currentAccess(s):[];
-  res.json({show:adminView(s),...statistics(s,attempts,eligible)});
+  res.json({show:adminView(s),attemptCount:await Attempt.countDocuments({showId:String(s._id)}),...statistics(s,attempts,eligible)});
  }));
  app.post(adminPath+'/clear/:id',requireAdmin,wrap(async(req,res)=>{
-  if(!/^[a-f0-9]{24}$/i.test(req.params.id)||req.body?.confirm!==true)fail('Bitte Löschung bestätigen.');
-  await Attempt.deleteMany({showId:req.params.id});res.json({ok:true});
+  if(!validShowId(req.params.id)||req.body?.confirm!==true)fail('Bitte Löschung bestätigen.');
+  const id=req.params.id.toLowerCase();
+  const [current,selected]=await Promise.all([latest(),Show.findById(id).lean()]);
+  if(!selected)fail('Veröffentlichung nicht gefunden. Bitte die Liste neu laden.',404);
+  if(String(current?._id)===id&&state(current)==='open')fail('Bitte die aktuelle Show zuerst pausieren, damit laufende Anmeldungen nicht verloren gehen.',409);
+  const deletedAttempts=await clearAttempts([id]);res.json({ok:true,deletedAttempts,remaining:0});
+ }));
+ app.post(adminPath+'/delete/:id',requireAdmin,wrap(async(req,res)=>{
+  if(!validShowId(req.params.id)||req.body?.confirm!==true)fail('Bitte Löschung bestätigen.');
+  const id=req.params.id.toLowerCase();
+  const current=await latest();if(String(current?._id)===id)fail('Die aktuelle Veröffentlichung darf nicht gelöscht werden. Das Protokoll kann separat geleert werden.',409);
+  res.json(await deleteOldPublications([id]));
+ }));
+ app.post(adminPath+'/delete-old',requireAdmin,wrap(async(req,res)=>{
+  if(req.body?.confirm!==true)fail('Bitte Löschung bestätigen.');
+  // One fixed list protects the current publication and any newer concurrent publication.
+  const history=await Show.find({}).sort({createdAt:-1,_id:-1}).select('_id').lean();
+  const currentId=history.length?String(history[0]._id):'';
+  if(String(req.body?.expectedCurrentId||'')!==currentId)fail('Die aktuelle Veröffentlichung wurde geändert. Bitte neu laden.',409);
+  res.json(await deleteOldPublications(history.slice(1).map(s=>String(s._id))));
  }));
 };
