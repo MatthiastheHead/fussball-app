@@ -1,10 +1,10 @@
 import React,{memo,useEffect,useRef,useState} from 'react';
 const options=[
- {emoji:'😌',label:'Ruhig',detail:'Ganz entspannt',color:'#7eb9df'},
- {emoji:'🙂',label:'Neugierig',detail:'Ein bisschen neugierig',color:'#75d3c7'},
- {emoji:'😃',label:'Gespannt',detail:'Schon richtig gespannt',color:'#a7df75'},
- {emoji:'🤩',label:'Mega!',detail:'Mega gespannt',color:'#ffc46c'},
- {emoji:'🥳',label:'Wow!',detail:'Kann’s kaum erwarten',color:'#f59bd5'}
+ {emoji:'😌',label:'Bin nicht gespannt. Hauptsache, ich spiele!',color:'#7eb9df'},
+ {emoji:'🙂',label:'Ich bin ein bisschen gespannt.',color:'#75d3c7'},
+ {emoji:'😃',label:'Ich bin richtig gespannt!',color:'#a7df75'},
+ {emoji:'🤩',label:'Ich kann kaum noch warten!',color:'#ffc46c'},
+ {emoji:'🤯',label:'Ich halte es nicht mehr aus!',color:'#f59bd5'}
 ];
 const key='squadhq-waiting-mood-v1';
 function loadVote(pollId){
@@ -19,7 +19,7 @@ function voterId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),
 function dominant(counts,total){
  if(!total)return 'Noch keine Stimmen';
  const high=Math.max(...counts),top=counts.flatMap((n,i)=>n===high?[i]:[]);
- return top.length===1?options[top[0]].emoji+' '+options[top[0]].detail:'Bunt gemischte Stimmung!';
+ return top.length===1?options[top[0]].emoji+' '+options[top[0]].label:'Bunt gemischte Stimmung!';
 }
 export default memo(function LineupMood({mood,submitVote}){
  const saved=useRef(loadVote(mood.pollId)),sending=useRef(false);
@@ -47,13 +47,13 @@ export default memo(function LineupMood({mood,submitVote}){
  return <section className="ls-mood" aria-labelledby="ls-mood-title">
   <div className="ls-mood-intro"><h2 id="ls-mood-title">Wie gespannt bist du?</h2><p>Tippe auf deinen Smiley!</p></div>
   <div className="ls-mood-options" role="group" aria-label="Deine Spannung">
-   {options.map((opt,i)=><button type="button" key={i} style={{'--mood-color':opt.color}} className={'ls-mood-option'+(selected===i?' picked':'')} aria-label={opt.detail+' · '+counts[i]+' Stimmen'} aria-pressed={selected===i} disabled={pending} onClick={()=>vote(i)} title={opt.detail}>
+   {options.map((opt,i)=><button type="button" key={i} style={{'--mood-color':opt.color}} className={'ls-mood-option'+(selected===i?' picked':'')} aria-label={opt.label+' · '+counts[i]+' Stimmen'} aria-pressed={selected===i} disabled={pending} onClick={()=>vote(i)} title={opt.label}>
     <span className="ls-mood-emoji" aria-hidden="true">{opt.emoji}</span><span className="ls-mood-label">{opt.label}</span><strong>{total?Math.round(counts[i]/total*100):0}%</strong>
    </button>)}
   </div>
   <div className="ls-mood-result">
    <div className="ls-mood-result-head"><span className="ls-mood-live"><i/> Team-Tendenz</span><span>{total} {total===1?'Stimme':'Stimmen'}</span></div>
-   <div className="ls-mood-meter" role="img" aria-label={options.map((opt,i)=>opt.detail+': '+counts[i]+' Stimmen').join(', ')}>{total>0&&options.map((opt,i)=>counts[i]>0?<div key={i} style={{width:counts[i]/total*100+'%',background:opt.color}}/>:null)}</div>
+   <div className="ls-mood-meter" role="img" aria-label={options.map((opt,i)=>opt.label+': '+counts[i]+' Stimmen').join(', ')}>{total>0&&options.map((opt,i)=>counts[i]>0?<div key={i} style={{width:counts[i]/total*100+'%',background:opt.color}}/>:null)}</div>
    <strong className="ls-mood-trend" aria-live="polite">{dominant(counts,total)}</strong>
    <small>{pending?'Deine Stimme wird gespeichert …':selected===null?'Stimme anonym ab. Die Stimmung aktualisiert sich automatisch.':'Deine Stimme zählt! Du kannst sie jederzeit ändern.'}</small>
    {error&&<p className="ls-mood-error" role="alert">{error}</p>}
