@@ -43,3 +43,23 @@ test('maximaler Rasenkader bleibt auf einer A4-Seite',()=>{
  assert.equal(doc.getNumberOfPages(),1);
 });
 export {people,teams,logos};
+
+ test('Spielerliste ohne Fotos entfernt die komplette Fotospalte und bettet keine Porträts ein',()=>{
+ const photo='data:image/png;base64,'+Buffer.from(logos[0]).toString('base64');
+ const candidates=people.map((p,i)=>i===0?{...p,photo}:p);
+ const props={teams:[teams[0]],candidates,date:'2026-12-28',trainersByTeam:['Testtrainer']};
+ const withPhotos=createRosterPdf(props);
+ assert.equal(withPhotos.lastAutoTable.columns.length,4);
+ assert.ok(withPhotos.output().includes('/Subtype /Image'));
+ for(const includeBirthDate of [true,false]){
+  const without=createRosterPdf({...props,includePhotos:false,includeBirthDate});
+  assert.equal(without.getNumberOfPages(),1);assert.equal(without.lastAutoTable.columns.length,includeBirthDate?3:2);
+  assert.equal(without.lastAutoTable.columns[0].width,35);assert.equal(without.lastAutoTable.columns[1].width,includeBirthDate?109:147);
+  assert.ok(!without.output().includes('/Subtype /Image'));
+  assert.equal(without.lastAutoTable.head[0].cells[0].text[0],'Rückennummer');
+  const logoOnly=createRosterPdf({...props,includePhotos:false,includeBirthDate,logos});
+  const noPhotoCandidates=createRosterPdf({...props,candidates:people,includePhotos:false,includeBirthDate,logos});
+  const count=doc=>(doc.output().match(/\/Subtype \/Image/g)||[]).length;
+  assert.equal(count(logoOnly),count(noPhotoCandidates));assert.ok(count(logoOnly)>0);
+ }
+ });

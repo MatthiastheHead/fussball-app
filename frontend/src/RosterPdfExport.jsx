@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 const trainerLabel=p=>p.fullName?.trim()||(p.name==='Matthias'?'Matthias Kopf':p.name?.trim());
 export default function RosterPdfExport({teams,candidates,date,title,trainers=[],disabled=false,onError}) {
-  const [birthDate,setBirthDate]=useState(true),[busy,setBusy]=useState(false);
+  const [birthDate,setBirthDate]=useState(true),[includePhotos,setIncludePhotos]=useState(true),[busy,setBusy]=useState(false);
   const names=[...new Set(trainers.filter(p=>!p.inactive).map(trainerLabel).filter(Boolean))];
   if(!names.length)names.push('Matthias Kopf');
   const initial=names.find(n=>n==='Matthias Kopf')||names[0];
@@ -22,7 +22,7 @@ export default function RosterPdfExport({teams,candidates,date,title,trainers=[]
       rosterRows(chosenTeams,candidates,{includeBirthDate:birthDate});
       const logos=await rosterLogos();
       const suffix=indexes.length===1&&teams.length>1?'-Team-'+(indexes[0]+1):'';
-      createRosterPdf({teams:chosenTeams,candidates,date,title,trainersByTeam:chosenTrainers,teamLabels:indexes.map(i=>labels[i]),includeBirthDate:birthDate,logos}).save('Mannschaftsliste-'+date+suffix+'.pdf');
+      createRosterPdf({teams:chosenTeams,candidates,date,title,trainersByTeam:chosenTrainers,teamLabels:indexes.map(i=>labels[i]),includeBirthDate:birthDate,includePhotos,logos}).save('Mannschaftsliste-'+date+suffix+'.pdf');
     }catch(e){onError?.(e.message);}
     finally{setBusy(false);}
   }
@@ -30,6 +30,7 @@ export default function RosterPdfExport({teams,candidates,date,title,trainers=[]
     <summary>Spielerliste A4 (PDF)</summary>
     <p>Ein A4-Blatt pro Team. Fehlende Rückennummern und Geburtsdaten bleiben leer.</p>
     <label><input type="checkbox" checked={birthDate} onChange={e=>setBirthDate(e.target.checked)}/> Geburtsdatum</label>
+    <label><input type="checkbox" checked={includePhotos} onChange={e=>setIncludePhotos(e.target.checked)}/> Spielerfotos anzeigen</label>
     {teams.map((_,i)=><fieldset key={i} style={{border:'1px solid var(--border-color, #cbd5e1)',borderRadius:8,padding:12,margin:'12px 0'}}>
       <legend>{teams.length>1?'Trainer Team '+(i+1):'Trainer'}</legend>
       <div className="task-toolbar">{names.map(name=><label key={name}><input type="checkbox" checked={selectedFor(i).includes(name)} onChange={e=>toggle(i,name,e.target.checked)}/> {name}</label>)}</div>

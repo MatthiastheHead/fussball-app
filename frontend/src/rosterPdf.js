@@ -28,7 +28,7 @@ export async function rosterLogos() {
     return new Uint8Array(await response.arrayBuffer());
   }));
 }
-export function createRosterPdf({teams,candidates,date,title='',trainer='Matthias Kopf',trainersByTeam,teamLabels,includeBirthDate=true,logos=[]}) {
+export function createRosterPdf({teams,candidates,date,title='',trainer='Matthias Kopf',trainersByTeam,teamLabels,includeBirthDate=true,includePhotos=true,logos=[]}) {
   if(!teams?.length||teams.length>2)throw Error('Bitte einen oder zwei Spielkader auswählen.');
   const groups=rosterRows(teams,candidates,{includeBirthDate});
   const doc=new jsPDF({unit:'mm',format:'a4',compress:true});
@@ -56,9 +56,11 @@ export function createRosterPdf({teams,candidates,date,title='',trainer='Matthia
     // Keep the requested spare rows on each team sheet.
     const blankCount=label==='VfB Werther 2'?2:1;
     const displayed=[...group,...Array(blankCount).fill(null)];
-    const body=displayed.map(p=>p?['',String(p.number??''),p.fullName,...(includeBirthDate?[p.birthDate]:[])]:['','','',...(includeBirthDate?['']:[])]);
+    const body=displayed.map(p=>[...(includePhotos?['']:[]),p?String(p.number??''):'',p?p.fullName:'',...(includeBirthDate?[p?p.birthDate:'']:[])]);
     const startY=65, headHeight=8, tableLimit=261, available=tableLimit-startY-headHeight;
-    const nameWidth=includeBirthDate?90:128;
+    const numberIndex=includePhotos?1:0,nameIndex=numberIndex+1;
+    const nameWidth=182-(includePhotos?19:0)-35-(includeBirthDate?38:0);
+    const columns={...(includePhotos?{0:{cellWidth:19}}:{}),[numberIndex]:{cellWidth:35,halign:'center',fontStyle:'bold'},[nameIndex]:{cellWidth:nameWidth},...(includeBirthDate?{[nameIndex+1]:{cellWidth:38}}:{})};
     let fontSize=displayed.length>19?8.2:displayed.length>13?9.5:11;
     let cellPadding=displayed.length>19?0.8:1.6;
     let rowHeight;
@@ -66,7 +68,7 @@ export function createRosterPdf({teams,candidates,date,title='',trainer='Matthia
     for(let attempt=0;attempt<8;attempt++){
       doc.setFont('Squad','normal');doc.setFontSize(fontSize);
       const lineH=fontSize*1.15*25.4/72;
-      const natural=body.map(row=>Math.max(1,doc.splitTextToSize(row[2],nameWidth-cellPadding*2-1).length)*lineH+cellPadding*2);
+      const natural=body.map(row=>Math.max(1,doc.splitTextToSize(row[nameIndex],nameWidth-cellPadding*2-1).length)*lineH+cellPadding*2);
       rowHeight=Math.min(15,available/Math.max(1,displayed.length));
       if(natural.reduce((sum,h)=>sum+Math.max(rowHeight,h),0)<=available+.01)break;
       rowHeight=Math.max(4.5, (available-natural.reduce((sum,h)=>sum+Math.max(0,h-rowHeight),0))/Math.max(1,displayed.length));
@@ -75,14 +77,14 @@ export function createRosterPdf({teams,candidates,date,title='',trainer='Matthia
     }
     const portraitSize=Math.min(12.5,rowHeight-1.6,18);
     autoTable(doc,{
-      head:[['Foto','Rückennummer','Vor- und Nachname',...(includeBirthDate?['Geburtsdatum']:[])]],
+      head:[[...(includePhotos?['Foto']:[]),'Rückennummer','Vor- und Nachname',...(includeBirthDate?['Geburtsdatum']:[])]],
       body, startY, theme:'grid',margin:{left:14,right:14,top:15,bottom:29},rowPageBreak:'avoid',
       styles:{font:'Squad',fontSize,cellPadding,valign:'middle',overflow:'linebreak',lineColor:[208,219,232],lineWidth:.12},
       headStyles:{fillColor:navy,textColor:255,fontSize:fontSize>9?8.7:8,fontStyle:'bold',minCellHeight:headHeight},
       bodyStyles:{minCellHeight:rowHeight,textColor:navy,fillColor:[255,255,255]},
       alternateRowStyles:{fillColor:pale},
-      columnStyles:includeBirthDate?{0:{cellWidth:19},1:{cellWidth:35,halign:'center',fontStyle:'bold'},2:{cellWidth:90},3:{cellWidth:38}}:{0:{cellWidth:19},1:{cellWidth:35,halign:'center',fontStyle:'bold'},2:{cellWidth:128}},
-      didDrawCell({section,column,row,cell}){const person=displayed[row.index];if(section==='body'&&column.index===0&&person)drawPdfPortrait(doc,person,cell.x+(cell.width-portraitSize)/2,cell.y+(cell.height-portraitSize)/2,portraitSize);}
+      columnStyles:columns,
+      didDrawCell({section,column,row,cell}){const person=displayed[row.index];if(includePhotos&&section==='body'&&column.index===0&&person)drawPdfPortrait(doc,person,cell.x+(cell.width-portraitSize)/2,cell.y+(cell.height-portraitSize)/2,portraitSize);}
     });
     if(doc.getNumberOfPages()!==i+1||doc.lastAutoTable.finalY>tableLimit+.2)throw Error('Der Kader ist zu groß für ein A4-Blatt. Bitte die Namenslängen prüfen.');
     const selected=Array.isArray(trainersByTeam)?clean(trainersByTeam[i]):clean(trainer);
