@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import PlayerAvatar from './PlayerAvatar.jsx';
 import SquadConfigFields from './SquadConfigFields.jsx';
 import { POSITIONS } from './squadUtils.js';
 
@@ -98,6 +99,7 @@ export default function SquadSettings({ request, onProfileSaved }) {
   }
 
   const personRow = p => <li key={p.id} className="roster-person-row">
+    <PlayerAvatar player={p}/>
     <span className="roster-person-main">
       <strong>{p.number ? `#${p.number} ` : ''}{p.name}</strong>
       <small>{p.mainPosition || 'Position offen'} · {p.foot || 'Fuß unbekannt'}{p.inactive ? ' · Inaktiv' : ''}</small>
@@ -105,6 +107,8 @@ export default function SquadSettings({ request, onProfileSaved }) {
     <div className="roster-person-actions">
       {!p.guest && <button className="btn-edit" disabled={busy} onClick={() => { const base = players.find(row => String(row._id) === String(p.playerId)); if (base) editMember(base); }}>Stammdaten</button>}
       <button className="btn-edit" disabled={busy} onClick={() => editProfile(p)}>Profil</button>
+      {p.playerId&&<label className="btn-edit squad-photo-upload">Foto<input type="file" accept="image/jpeg,image/png" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;run(async()=>{if(f.size>125000)throw Error('Bitte ein JPG oder PNG mit höchstens 125 KB auswählen.');const photo=await new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=fail;reader.readAsDataURL(f);});setData(await call('squads/photos','POST',{photos:[{playerId:p.playerId,photo}]}));await onProfileSaved?.();setNotice('Foto gespeichert.');});}}/></label>}
+      {p.photo&&p.playerId&&<button className="btn-edit" disabled={busy} onClick={()=>{if(window.confirm('Foto entfernen?'))run(async()=>{setData(await call('squads/photos','POST',{photos:[{playerId:p.playerId,photo:''}]}));await onProfileSaved?.();});}}>Foto entfernen</button>}
       <button className="btn-delete" disabled={busy} onClick={() => run(() => deletePerson(p.id, p.name))}>Löschen</button>
     </div>
   </li>;
@@ -212,3 +216,4 @@ export default function SquadSettings({ request, onProfileSaved }) {
     </>}
   </section>;
 }
+

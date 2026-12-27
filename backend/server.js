@@ -942,12 +942,14 @@ app.post('/players', requireAdmin, async (req, res) => {
     if (new Set(names.map(name => name.toLocaleLowerCase('de-DE'))).size !== names.length) {
       return res.status(409).json({ error: 'Namen dürfen nicht doppelt vorkommen.' });
     }
-    await replaceCollectionSafely(Player, list, p => ({
+    await replaceCollectionSafely(Player, list, (p, previous) => ({
         name: p.name.trim(),
         isTrainer: !!p.isTrainer,
         note: typeof p.note === 'string' ? p.note : "",
         memberSince: typeof p.memberSince === 'string' ? p.memberSince : "",
-        inactive: !!p.inactive
+        inactive: !!p.inactive,
+        isGuest: !!previous?.isGuest,
+        photo: previous?.photo || ''
       }));
     const saved = await Player.find().lean();
     res.json(saved);
@@ -1379,3 +1381,4 @@ const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {
   console.log(`🚀 Server läuft unter http://localhost:${PORT} (oder Port ${PORT})`);
 });
+

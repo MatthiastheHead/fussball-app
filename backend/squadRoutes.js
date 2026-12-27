@@ -1,3 +1,4 @@
+const { hallEvent, validPhoto } = require('./hallUtils');
 const { settings, profile, game, validDate, captains } = require('./squadUtils');
 const { teamUrl, fetchGames, fetchOpponentAnalysis } = require('./fussballSource');
 module.exports = function registerSquadRoutes({ app, Squad, Player, Training, requireAccess, requireAdmin }) {
@@ -9,7 +10,7 @@ module.exports = function registerSquadRoutes({ app, Squad, Player, Training, re
     const players = await Player.find({ isTrainer: { $ne: true } }).lean();
     return [...players.map(p => {
       const info = doc.profiles.find(row => row.playerId === String(p._id));
-      return { ...(info?.toObject() || {}), id: `p:${p._id}`, playerId: String(p._id), name: p.name, guest: info?.guest === true, inactive: p.inactive === true };
+      return { ...(info?.toObject() || {}), id: `p:${p._id}`, playerId: String(p._id), name: p.name, guest: info?.guest === true, inactive: p.inactive === true, photo: p.photo || '' };
     }), ...doc.profiles.filter(p => !p.playerId).map(p => ({ ...p.toObject(), id: `g:${p._id}`, guest: true, legacyGuest: true }))];
   }
   async function output(doc) {
@@ -20,12 +21,12 @@ module.exports = function registerSquadRoutes({ app, Squad, Player, Training, re
       const inferredHome = item.home === true || (!!homeVenue && !!location && (location === homeVenue || location.includes(homeVenue) || homeVenue.includes(location)));
       return { ...item, home: inferredHome };
     });
-    return { version: doc.__v || 0, fussballTeamUrl: doc.fussballTeamUrl, homeVenue: doc.homeVenue || '', fieldPlayers: doc.fieldPlayers, benchSize: doc.benchSize, formation: doc.formation, captainId: doc.captainId, viceCaptainIds: doc.viceCaptainIds, candidates: await candidates(doc), games };
+    return { version: doc.__v || 0, fussballTeamUrl: doc.fussballTeamUrl, homeVenue: doc.homeVenue || '', fieldPlayers: doc.fieldPlayers, benchSize: doc.benchSize, formation: doc.formation, captainId: doc.captainId, viceCaptainIds: doc.viceCaptainIds, candidates: await candidates(doc), games, hallEvents: doc.hallEvents || [] };
   }
   function checkVersion(req, doc) { if (req.body?.version !== (doc.__v || 0)) fail('Der Bereich wurde inzwischen geändert. Bitte neu laden.', 409); }
   function removePersonFromUpcomingGames(doc, personId) {
     const today = new Date().toISOString().slice(0, 10);
-    for (const row of doc.games) {
+    for (const row of [...doc.games, ...(doc.hallEvents || []).filter(event => event.status !== 'history').flatMap(event => event.teams)]) {
       if (!row.date || row.date < today) continue;
       if (Array.isArray(row.availableIds)) row.availableIds = row.availableIds.filter(id => id !== personId);
       if (Array.isArray(row.lineup)) row.lineup = row.lineup.filter(item => item.personId !== personId);
@@ -145,6 +146,32 @@ module.exports = function registerSquadRoutes({ app, Squad, Player, Training, re
     await Player.deleteOne({ _id: playerId, isTrainer: { $ne: true } });
     res.json(await output(doc));
   }));
+  app.post('/squads/hall', access, wrap(async (req, res) => {
+    const doc = await read(); checkVersion(req, doc);
+    const row = req.body.id ? doc.hallEvents.id(req.body.id) : null;
+    if (req.body.id && !row) fail('Hallenturnier nicht gefunden.', 404);
+    const fields = hallEvent(req.body, await candidates(doc));
+    if (doc.hallEvents.some(e => e.date === fields.date && e.title.toLocaleLowerCase('de-DE') === fields.title.toLocaleLowerCase('de-DE') && String(e._id) !== String(row?._id))) fail('Dieses Hallenturnier wurde bereits angelegt.', 409);
+    const now = new Date();
+    if (row) Object.assign(row, fields, { updatedBy: req.auth.username, updatedAt: now });
+    else doc.hallEvents.push({ ...fields, createdBy: req.auth.username, createdAt: now, updatedBy: req.auth.username, updatedAt: now });
+    await doc.save(); res.json(await output(doc));
+  }));
+  app.post('/squads/hall/:id/delete', access, wrap(async (req, res) => {
+    const doc = await read(); checkVersion(req, doc);
+    const row = doc.hallEvents.id(req.params.id);
+    if (!row) fail('Hallenturnier nicht gefunden.', 404);
+    row.deleteOne(); await doc.save(); res.json(await output(doc));
+  }));
+  app.post('/squads/photos', requireAdmin, wrap(async (req, res) => {
+    const photos = req.body?.photos;
+    if (!Array.isArray(photos) || !photos.length || photos.length > 100 || new Set(photos.map(p => p.playerId)).size !== photos.length || photos.some(p => !/^[a-f\d]{24}$/i.test(p.playerId || '') || typeof p.photo !== 'string' || !validPhoto(p.photo))) fail('Ungültige Fotodaten. Bitte JPG oder PNG in kleiner Auflösung verwenden.');
+    const ids = photos.map(p => p.playerId);
+    const players = await Player.find({ _id: { $in: ids }, isTrainer: { $ne: true } }).lean();
+    if (players.length !== ids.length) fail('Eine oder mehrere Spielerinnen sind nicht im Kader.');
+    await Player.bulkWrite(photos.map(p => ({updateOne:{filter:{_id:p.playerId,isTrainer:{$ne:true}},update:{$set:{photo:p.photo}}}})));
+    res.json(await output(await read()));
+  }));
   app.post('/squads/games/:id/delete', access, wrap(async (req, res) => {
     const doc = await read(); checkVersion(req, doc);
     const row = doc.games.id(req.params.id);
@@ -182,3 +209,4 @@ module.exports = function registerSquadRoutes({ app, Squad, Player, Training, re
     res.json(stats);
   }));
 };
+

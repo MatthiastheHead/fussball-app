@@ -119,6 +119,13 @@ function validateBackup(backup, selected, auth, models) {
           if (!/^[a-f\d]{24}$/i.test(g._id || '') || gameIds.has(g._id)) fail('Ungültige Spiel-ID.'); gameIds.add(g._id);
           utils.game(g, [...(g.lineup || []).map(t => ({ id: t.personId, name: t.name, guest: t.guest })), ...(g.availableIds || []).filter(id => !g.lineup.some(t => t.personId === id)).map(id => ({ id, name: 'Archiv', guest: id.startsWith('g:') }))]);
         }
+        const hallIds = new Set();
+        for (const e of row.hallEvents || []) {
+          if (!/^[a-f\d]{24}$/i.test(e._id || '') || hallIds.has(e._id)) fail('Ungültige Hallenturnier-ID.');
+          hallIds.add(e._id);
+          const people = [...new Map((e.teams || []).flatMap(t => t.lineup || []).map(p => [p.personId, {id:p.personId, name:p.name, guest:p.guest}])).values()];
+          require('./hallUtils').hallEvent(e, people);
+        }
       }
       if (key === 'settings' && row.key !== 'app') fail('Ungültiger Einstellungsschlüssel.');
       if (key === 'teamCash') {
@@ -158,3 +165,4 @@ function prepareCashImport(imported, current, auth) {
 }
 
 module.exports = { FORMAT, KEYS, LIMIT, labels, digest, snapshotHash, scopeFor, makeBackup, validateBackup, prepareCashImport };
+

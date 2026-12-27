@@ -17,5 +17,15 @@ const game = new Schema({
   lineup: [new Schema({ personId: { type: String, required: true }, name: { type: String, required: true }, guest: Boolean, role: { type: String, enum: ['field', 'keeper', 'bench'], required: true }, position: { type: String, enum: ['', ...POSITIONS] }, x: { type: Number, min: 5, max: 95 }, y: { type: Number, min: 5, max: 95 } }, { _id: false })],
   createdBy: String, createdAt: Date, updatedBy: String, updatedAt: Date,
 });
-const schema = new Schema({ key: { type: String, unique: true, default: 'squads', enum: ['squads'] }, fussballTeamUrl: { type: String, default: require('../fussballSource').DEFAULT_TEAM_URL }, homeVenue: { type: String, default: '', maxlength: 200 }, ...config, captainId: { type: String, default: '' }, viceCaptainIds: { type: [String], default: [] }, profiles: [profile], games: [game] }, { optimisticConcurrency: true });
+const hallEvent = new Schema({
+  title: { type: String, required: true, maxlength: 100 },
+  location: { type: String, default: '', maxlength: 200 },
+  date: { type: String, required: true, validate: validDate },
+  time: { type: String, default: '' },
+  status: { type: String, enum: ['proposal', 'confirmed', 'history'], default: 'proposal' },
+  teams: { type: [game], required: true, validate: value => value.length >= 1 && value.length <= 2 },
+  createdBy: String, createdAt: Date, updatedBy: String, updatedAt: Date,
+});
+const schema = new Schema({ key: { type: String, unique: true, default: 'squads', enum: ['squads'] }, fussballTeamUrl: { type: String, default: require('../fussballSource').DEFAULT_TEAM_URL }, homeVenue: { type: String, default: '', maxlength: 200 }, ...config, captainId: { type: String, default: '' }, viceCaptainIds: { type: [String], default: [] }, profiles: [profile], games: [game], hallEvents: [hallEvent] }, { optimisticConcurrency: true });
 module.exports = mongoose.model('Squad', schema);
+

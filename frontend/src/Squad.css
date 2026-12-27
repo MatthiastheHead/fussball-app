@@ -10,3 +10,25 @@
 .squad-availability-priority{margin:14px 0 18px}.squad-availability-priority .squad-disclosure{border-color:#52708a;background:#12283a}.squad-availability-priority .squad-disclosure>summary{font-weight:750}
 
 .form-comparison{margin:18px 0;padding:16px;border:1px solid #385166;border-radius:14px;background:#102536}.form-comparison h3{margin:0 0 12px}.form-team-row{display:grid;grid-template-columns:minmax(95px,150px) 1fr 34px;gap:10px;align-items:center;margin:10px 0}.form-team-row>span{font-size:.9rem;overflow-wrap:anywhere}.form-track{height:14px;border-radius:999px;background:#273b4b;overflow:hidden}.form-fill{height:100%;border-radius:999px;transition:width .25s ease}.form-fill.own{background:#63d8ff;box-shadow:0 0 10px #63d8ff88}.form-fill.opponent{background:#ff8b3d;box-shadow:0 0 10px #ff8b3d88}.form-comparison-label{margin:12px 0 0;color:#e5eef5;font-weight:700}@media(max-width:520px){.form-team-row{grid-template-columns:88px 1fr 30px;gap:7px}}
+
+
+/* Indoor game planning and protected roster portraits */
+.surface-tabs{display:flex;gap:10px;margin:12px 0 18px}
+.surface-tabs button{flex:1}
+.squad-avatar{width:42px;height:42px;flex:0 0 42px;border-radius:50%;object-fit:cover;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;border:1px solid #d5e0ea}
+.squad-avatar-fallback{background:#e5edf6;color:#173b67;font-size:.8rem;font-weight:700}
+.squad-person-with-photo{display:flex;align-items:center;gap:8px}
+.player-shirt .pitch-avatar{width:100%;height:100%;border-radius:50%;object-fit:cover;border:0}
+.squad-photo-upload{position:relative;cursor:pointer;overflow:hidden;display:inline-flex;align-items:center}
+.squad-photo-upload input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.hall-event-card{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:5px;padding:14px;cursor:pointer}
+.hall-teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+.hall-team{min-width:0;border:1px solid #d1dce8;border-radius:14px;padding:10px}
+.hall-team h2{font-size:1.15rem}
+.hall-warning{border-left:3px solid #d69423;padding:8px;color:#a06213;font-weight:600;background:#fff6e5}
+.hall-available,.hall-player-edit,.hall-import-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid #aeb9c83d}
+.hall-available label,.hall-import-row span{flex:1}
+.hall-player-edit strong{flex:1;min-width:80px}
+.hall-player-edit select{max-width:100%;font-size:.85rem}
+.hall-import-row select{max-width:60%}
+@media(max-width:800px){.hall-teams{grid-template-columns:1fr}}

@@ -7,7 +7,9 @@ const PlayerSchema = new mongoose.Schema({
   isGuest:     { type: Boolean, default: false },
   note:        { type: String, default: "" },
   memberSince: { type: String, default: "" },
-  inactive:    { type: Boolean, default: false }
+  inactive:    { type: Boolean, default: false },
+  photo:       { type: String, default: '', maxlength: 180000, validate: require('../hallUtils').validPhoto }
 });
 
 module.exports = mongoose.model('Player', PlayerSchema);
+

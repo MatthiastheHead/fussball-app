@@ -1,6 +1,6 @@
 {
   "name": "fussball-app-frontend",
-  "version": "12.6.0",
+  "version": "12.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -21,3 +21,4 @@
     "vite": "^6.3.5"
   }
 }
+

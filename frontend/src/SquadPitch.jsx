@@ -1,3 +1,4 @@
+import PlayerAvatar from './PlayerAvatar.jsx';
 import React, { useRef, useState } from 'react';
 import { POSITIONS, movePlayer, transferPlayer } from './squadUtils.js';
 
@@ -42,7 +43,7 @@ export default function SquadPitch({ draft, candidates, busy, onChange, onError 
       onPointerMove={e => { const d = drag.current; if (!d || d.id !== p.personId) return; if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) d.moved = true; if (d.moved) { setGhost({ name: d.name, x: e.clientX, y: e.clientY }); if (e.clientY < 70) window.scrollBy(0, -18); else if (e.clientY > window.innerHeight - 70) window.scrollBy(0, 18); } }}
       onPointerUp={pointerUp} onPointerCancel={() => { drag.current = null; setGhost(null); }} onLostPointerCapture={() => { drag.current = null; setGhost(null); }}
       onKeyDown={e => { if (e.key === 'Escape') { setSelected(''); return; } const delta = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[e.key]; if (delta && !bench) { e.preventDefault(); onChange(movePlayer(draft.lineup, p.personId, p.x + delta[0], p.y + delta[1])); } }}>
-      <span className="player-shirt">{candidates.find(c => c.id === p.personId)?.number || p.position || '·'}{(draft.captainId === p.personId || draft.viceCaptainIds?.includes(p.personId)) && <b>{draft.captainId === p.personId ? 'C' : 'V'}</b>}</span>
+      <span className="player-shirt">{candidates.find(c => c.id === p.personId)?.photo ? <PlayerAvatar player={candidates.find(c=>c.id===p.personId)} className="pitch-avatar"/> : candidates.find(c => c.id === p.personId)?.number || p.position || '·'}{(draft.captainId === p.personId || draft.viceCaptainIds?.includes(p.personId)) && <b>{draft.captainId === p.personId ? 'C' : 'V'}</b>}</span>
       <span className="player-name">{p.name}{p.guest ? ' · Gast' : ''}</span>
     </button>;
   }
@@ -58,3 +59,4 @@ export default function SquadPitch({ draft, candidates, busy, onChange, onError 
     {ghost && <div className="squad-drag-ghost" aria-hidden="true" style={{ left: ghost.x, top: ghost.y }}>{ghost.name}</div>}
   </div>;
 }
+
