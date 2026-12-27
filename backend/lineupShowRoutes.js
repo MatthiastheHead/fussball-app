@@ -1,5 +1,5 @@
 const { randomBytes } = require('crypto');
-const { defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,matchEvent,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,fail } = require('./lineupShowUtils');
+const { defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,matchEvent,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,missingPhotoIds,withShowPhotos,statistics,fail } = require('./lineupShowUtils');
 module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireAdmin,secret}) {
  const wrap=fn=>async(req,res)=>{res.set('Cache-Control','no-store');try{await fn(req,res);}catch(e){res.status(e.status||500).json({error:e.status?e.message:'Mannschaftskader konnte nicht verarbeitet werden. Bitte erneut versuchen.'});}};
  const latest=()=>Show.findOne({}).sort({createdAt:-1,_id:-1}).lean();
@@ -23,6 +23,20 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   const a=await Attempt.findOne({showId:String(show._id),tokenHash:tokenHash(token),expiresAt:{$gt:new Date()}}).lean();
   if(!a)fail('Bitte erneut anmelden.',401);if(a.trainer===true){const t=await Trainer.findOne({key:a.playerId.slice(8),enabled:true}).select('updatedAt').lean();if(!t||+new Date(t.updatedAt)>+new Date(a.loggedInAt))fail('Bitte erneut anmelden.',401);}return a;
  }
+ // Resolve only the saved participants, after the quiz. No roster or photo lookup
+ // occurs on the public status page or before the two-step reveal.
+ async function showWithPhotos(show){
+  const needed=missingPhotoIds(show),ids=needed.filter(id=>/^p:[a-f0-9]{24}$/i.test(id)).map(id=>id.slice(2)),guestIds=new Set(needed.filter(id=>id.startsWith('g:')).map(id=>id.slice(2))),photos=new Map();
+  if(ids.length){const rows=await Player.find({_id:{$in:ids},isTrainer:{$ne:true}}).select('photo').lean();for(const p of rows)photos.set('p:'+p._id,p.photo||'');}
+  if(guestIds.size){const doc=await Squad.findOne({key:'squads'}).select('profiles').lean();for(const p of doc?.profiles||[])if(!p.playerId&&guestIds.has(String(p._id)))photos.set('g:'+p._id,p.photo||'');}
+  return withShowPhotos(show,photos);
+ }
+ async function responseFor(show,attempt){
+  if(attempt.answers.length===show.questions.length&&(attempt.teamsShownAt||attempt.revealedAt)){
+   try{return publicAttempt(await showWithPhotos(show),attempt);}catch{return publicAttempt(withShowPhotos(show),attempt);}
+  }
+  return publicAttempt(show,attempt);
+ }
  app.get(publicPath+'/status',wrap(async(_req,res)=>res.json(publicStatus(await latest()))));
  app.post(publicPath+'/login',wrap(async(req,res)=>{
   const show=await active(), row=limit(req);
@@ -34,11 +48,11 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   const a=await Attempt.create({showId:String(show._id),playerId:player?player.id:'trainer:'+trainer.key,trainer:!!trainer,trainerName:trainer?.name||'',tokenHash:tokenHash(token),loggedInAt:now,answers:[],answeredAt:[],expiresAt:new Date(+new Date(show.closeAt)+30*86400000)});
   res.json({token,...publicAttempt(show,a)});
  }));
- app.post(publicPath+'/session',wrap(async(req,res)=>{const show=await active(),a=await attemptFor(req,show);res.json(publicAttempt(show,a));}));
+ app.post(publicPath+'/session',wrap(async(req,res)=>{const show=await active(),a=await attemptFor(req,show);res.json(await responseFor(show,a));}));
  app.post(publicPath+'/answer',wrap(async(req,res)=>{
   const show=await active(),a=await attemptFor(req,show),{index,answer}=req.body||{};
   if(!Number.isInteger(index)||index<0||index>=show.questions.length||!Number.isInteger(answer)||answer<0||answer>2)fail('Ungültige Antwort.');
-  if(index<a.answers.length)return res.json(publicAttempt(show,a));
+  if(index<a.answers.length)return res.json(await responseFor(show,a));
   if(index!==a.answers.length)fail('Bitte die Fragen der Reihe nach beantworten.');
   const saved=await Attempt.findOneAndUpdate({_id:a._id,['answers.'+index]:{$exists:false}},{$push:{answers:answer,answeredAt:new Date()}},{new:true}).lean();
   if(!saved)fail('Antwort wurde bereits gespeichert. Bitte neu laden.',409);
@@ -48,17 +62,17 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   const show=await active(),a=await attemptFor(req,show);
   if(a.answers.length!==show.questions.length)fail('Bitte zuerst alle sieben Fragen beantworten.');
   const saved=a.teamsShownAt||a.revealedAt?a:await Attempt.findOneAndUpdate({_id:a._id,teamsShownAt:{$exists:false}},{$set:{teamsShownAt:new Date()}},{new:true}).lean();
-  res.json(publicAttempt(show,saved||await Attempt.findById(a._id).lean()));
+  res.json(await responseFor(show,saved||await Attempt.findById(a._id).lean()));
  }));
  app.post(publicPath+'/lineup',wrap(async(req,res)=>{
   const show=await active(),a=await attemptFor(req,show);
   if(a.answers.length!==show.questions.length||!a.teamsShownAt&&!a.revealedAt)fail('Bitte zuerst die Teams enthüllen.');
   const saved=a.revealedAt?a:await Attempt.findOneAndUpdate({_id:a._id,revealedAt:{$exists:false}},{$set:{revealedAt:new Date()}},{new:true}).lean();
-  res.json(publicAttempt(show,saved||await Attempt.findById(a._id).lean()));
+  res.json(await responseFor(show,saved||await Attempt.findById(a._id).lean()));
  }));
  app.get(adminPath,requireAdmin,wrap(async(_req,res)=>{
   const [show,history,trainers]=await Promise.all([latest(),Show.find({}).sort({createdAt:-1,_id:-1}).limit(30).select('title date releaseAt closeAt paused surface').lean(),trainerList()]);
-  res.json({active:adminView(show),history:history.map(x=>({id:String(x._id),title:x.title,date:x.date,surface:x.surface||'hall',releaseAt:x.releaseAt,closeAt:x.closeAt,paused:x.paused})),defaults:defaultQuestions,grassDefaults:grassQuestions,defaultHint:DEFAULT_HINT,grassHint:DEFAULT_GRASS_HINT,trainers});
+  res.json({active:adminView(show?await showWithPhotos(show).catch(()=>withShowPhotos(show)):null),history:history.map(x=>({id:String(x._id),title:x.title,date:x.date,surface:x.surface||'hall',releaseAt:x.releaseAt,closeAt:x.closeAt,paused:x.paused})),defaults:defaultQuestions,grassDefaults:grassQuestions,defaultHint:DEFAULT_HINT,grassHint:DEFAULT_GRASS_HINT,trainers});
  }));
  app.post(adminPath+'/trainers',requireAdmin,wrap(async(req,res)=>{
   const fields=trainerCredential(req.body,secret);

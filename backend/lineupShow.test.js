@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {defaultQuestions,grassQuestions,DEFAULT_HINT,questions,matchEvent,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,digest,trainerCredential,loginParts}=require('./lineupShowUtils');
+const {defaultQuestions,grassQuestions,DEFAULT_HINT,questions,matchEvent,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,digest,trainerCredential,loginParts,missingPhotoIds,withShowPhotos}=require('./lineupShowUtils');
 const Show=require('./models/LineupShow'),Attempt=require('./models/LineupAttempt');
 const secret=Buffer.from('test-only'),showId='111111111111111111111111';
 const samplePhoto='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRuQAAAAASUVORK5CYII=';
@@ -50,7 +50,7 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
  const records=[];
  const query=value=>({lean:async()=>value,sort(){return this;},select(){return this;},limit(){return this;}});
  const admin=(req,res,next)=>req.auth?.isAdmin?next():res.status(403).json({error:'Nur Admins'});
- const showMock={...show,_id:showId};
+ const showMock=structuredClone(show);const legacyId='0123456789abcdef01234567';showMock.players[1].id='p:'+legacyId;let photoQueries=0;
  const trainerRecords=[];
  const Trainer={
   find:()=>query(trainerRecords),
@@ -64,7 +64,7 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
   findById:id=>query(records.find(a=>a._id===id)),
   find:()=>query([...records].reverse()),deleteMany:async()=>{records.length=0;},
  };
- require('./lineupShowRoutes')({app,Show:{findOne:()=>query(showMock),find:()=>query([showMock]),findById:()=>query(showMock)},Attempt:attempts,Trainer,Squad:{},Player:{},requireAdmin:admin,secret});
+ require('./lineupShowRoutes')({app,Show:{findOne:()=>query(showMock),find:()=>query([showMock]),findById:()=>query(showMock)},Attempt:attempts,Trainer,Squad:{},Player:{find:f=>{photoQueries++;assert.deepEqual(f._id.$in,[legacyId]);return query([{_id:legacyId,photo:samplePhoto}]);}},requireAdmin:admin,secret});
  function invoke(method,path,body={},auth=null,params={}){return new Promise(resolve=>{const req={body,auth,params,ip:'example-test'},res={code:200,set(){return this;},status(c){this.code=c;return this;},json(data){resolve({code:this.code,data});}};const handlers=routes[method+' /lineup-show'+path];let pos=0;const next=()=>handlers[pos++](req,res,next);next();});}
  assert.equal((await invoke('GET','/admin')).code,403);
  assert.equal((await invoke('POST','/admin/trainers',{name:'Trainer',year:'1980'})).code,403);
@@ -80,8 +80,8 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
  assert.equal((await invoke('POST','/answer',{token,index:2,answer:0})).code,400);
  assert.equal((await invoke('POST','/answer',{token:'bad',index:0,answer:0})).code,401);
  for(let i=0;i<7;i++){const a=await invoke('POST','/answer',{token,index:i,answer:show.questions[i].correct});assert.equal(a.code,200);assert.equal(a.data.answers.length,i+1);assert.equal(a.data.teams,undefined);}
- assert.equal((await invoke('POST','/lineup',{token})).code,400);
- const reveal=await invoke('POST','/reveal',{token});assert.equal(reveal.code,200);assert.equal(reveal.data.teams,undefined);assert.equal(reveal.data.rosters.length,1);assert.ok(records[0].teamsShownAt);assert.equal(records[0].revealedAt,undefined);
+ assert.equal((await invoke('POST','/lineup',{token})).code,400);assert.equal(photoQueries,0);
+ const reveal=await invoke('POST','/reveal',{token});assert.equal(reveal.code,200);assert.equal(reveal.data.teams,undefined);assert.equal(reveal.data.rosters.length,1);assert.equal(reveal.data.rosters[0].players.find(p=>p.name==='Test1').photo,samplePhoto);assert.equal(photoQueries,1);assert.ok(records[0].teamsShownAt);assert.equal(records[0].revealedAt,undefined);
  const finalReveal=await invoke('POST','/lineup',{token});assert.equal(finalReveal.code,200);assert.equal(finalReveal.data.teams.length,1);assert.ok(records[0].revealedAt);
  const again=await invoke('POST','/login',{name:'Test0',year:'2015'});assert.equal(again.code,200);assert.notEqual(again.data.token,token);
  const coach=await invoke('POST','/login',{name:'Trainer1980'});assert.equal(coach.code,200);assert.equal(records.at(-1).trainer,true);
@@ -103,3 +103,13 @@ test('Freigabe für draußen verwendet das gespeicherte Spiel und nur dessen Kad
  const doc={games:[game],hallEvents:[{...event,_id:'indoor'}]};
  const grass=matchEvent(doc,'grass','outdoor');assert.equal(grass.title,'Spiel gegen Testverein');assert.equal(grass.teams.length,1);assert.equal(snapshot(grass,players,secret,showId).teams[0].lineup.length,6);assert.equal(matchEvent(doc,'hall','outdoor'),null);assert.equal(matchEvent(doc,'hall','indoor').title,event.title);
 });
+
+ test('Legacy snapshot: backfill only exact saved IDs and never alter formations or disabled photo settings',()=>{
+ const old=structuredClone(show);old.teams[0].lineup.forEach(p=>delete p.photo);delete old.showPhotos;
+ const map=new Map([[old.players[1].id,samplePhoto]]);
+ assert.equal(missingPhotoIds(old).length,6);const retro=withShowPhotos(old,map);
+ assert.equal(retro.teams[0].lineup[1].photo,samplePhoto);assert.equal(retro.teams[0].lineup[0].photo,'');assert.equal(retro.teams[0].lineup[1].position,old.teams[0].lineup[1].position);assert.equal(old.teams[0].lineup[1].photo,undefined);
+ assert.equal(withShowPhotos({...retro,showPhotos:false},map).teams[0].lineup[1].photo,'');assert.deepEqual(missingPhotoIds({...old,showPhotos:false}),[]);
+ const invalid=structuredClone(old);invalid.players.reverse();assert.deepEqual(missingPhotoIds(invalid),[]);assert.ok(withShowPhotos(invalid,map).teams[0].lineup.every(p=>!p.photo));
+ assert.equal(publicAttempt(retro,{answers:[]}).teams,undefined);
+ });

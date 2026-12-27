@@ -83,6 +83,24 @@ function state(show,now=Date.now()) {
 function publicStatus(show,now=Date.now()) {
  const status=state(show,now);return {status,serverTime:new Date(now).toISOString(),...(status==='scheduled'?{releaseAt:show.releaseAt}:{}),...(status==='open'?{title:show.title,date:show.date,closeAt:show.closeAt}:{})};
 }
+// Legacy publications saved players and lineup spots in the same order. Only use
+// that mapping if the full snapshot still agrees, never guess a photo by name.
+function missingPhotoIds(show){
+ if(show.showPhotos===false)return [];
+ const spots=(show.teams||[]).flatMap(t=>t.lineup||[]),people=show.players||[];
+ if(spots.length!==people.length||spots.some((p,i)=>!people[i]?.id||firstName(people[i].name)!==p.name))return [];
+ return [...new Set(spots.flatMap((p,i)=>p.photo&&validPhoto(p.photo)?[]:[people[i].id]))];
+}
+function withShowPhotos(show,photos=new Map()){
+ const eligible=new Set(missingPhotoIds(show));let index=0;
+ return {...show,teams:(show.teams||[]).map(t=>({...t,lineup:t.lineup.map(p=>{
+  const id=show.players?.[index++]?.id;
+  if(show.showPhotos===false)return {...p,photo:''};
+  if(p.photo&&validPhoto(p.photo))return p;
+  const photo=eligible.has(id)?photos.get(id):'';
+  return {...p,photo:photo&&validPhoto(photo)?photo:''};
+ })}))};
+}
 function teamRosters(show){
  return show.teams.map(team=>({players:team.lineup.map(p=>({name:p.name,number:p.number||'',photo:p.photo||''})).sort((a,b)=>a.name.localeCompare(b.name,'de'))}));
 }
@@ -99,4 +117,4 @@ function statistics(show,attempts) {
  const questionStats=show.questions.map((q,i)=>({topic:q.topic,prompt:q.prompt,answered:first.filter(a=>a.answers.length>i).length,correct:first.filter(a=>a.answers[i]===q.correct).length,options:q.options.map((_,option)=>first.filter(a=>a.answers[i]===option).length)}));
  return {people,trainers,questionStats,participants:people.filter(p=>p.attempts.length).length,completed:people.filter(p=>p.attempts.some(a=>a.answers.length===7)).length,revealed:people.filter(p=>p.attempts.some(a=>a.revealedAt)).length};
 }
-module.exports={defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,teamRosters,matchEvent,firstName,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,fail};
+module.exports={defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,teamRosters,missingPhotoIds,withShowPhotos,matchEvent,firstName,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,fail};

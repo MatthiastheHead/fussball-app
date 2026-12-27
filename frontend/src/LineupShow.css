@@ -66,3 +66,12 @@
 .ls-release-clock.compact{max-width:420px;margin:10px 0 16px;gap:6px}.ls-release-clock.compact .ls-release-unit{padding:10px 3px;border-radius:8px}.ls-release-clock.compact strong{font-size:clamp(22px,6vw,32px)}
 .lineup-show .ls-trainer-note{margin:18px 0 5px;padding:14px 15px;border-radius:9px;background:#253b58;border-left:4px solid #79b4ef;color:#f5f8ff;text-align:left;font-size:15px;line-height:1.5}
 @media (max-width:360px){.ls-half-pitch{min-height:326px}.ls-half-pitch .ls-marker strong{font-size:10px}.ls-half-pitch .ls-shirt-photo,.ls-half-pitch.ls-grass .ls-marker .ls-shirt-photo{width:34px;height:34px}}
+
+/* Best-effort privacy: not capable of blocking operating-system screenshots. */
+.ls-protected{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ls-protected img{pointer-events:none;-webkit-user-drag:none}
+.ls-privacy-hidden .ls-protected{visibility:hidden!important}
+.ls-trainer-note span{display:block;font-size:13px;font-weight:500;margin-top:8px;color:#cdddf4}
+@media print{.lineup-show .ls-protected{display:none!important}.lineup-show{background:white!important;color:#111!important}}
+
+.ls-private-reminder{display:block;color:#b9daf4;font-size:12px;line-height:1.4}
