@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRosterPdf,rosterRows } from './rosterPdf.js';
+import { parseRosterMetadata } from './rosterMetadata.js';
+import {createSquadPdf} from './squadPdf.js';
+import {slots} from './squadUtils.js';
+const people=Array.from({length:15},(_,i)=>({id:'id'+i,name:'Test '+i,fullName:'Testspielerin Beispiel '+i,number:String(i+1),birthDate:'2015-03-04'}));
+const team=(list)=>({lineup:list.map((p,i)=>({...((i<5)?slots('1-2-1')[i]:{role:'bench',position:'',x:50,y:50}),personId:p.id,name:p.name})), captainId:list[2].id,viceCaptainIds:[],fieldPlayers:4,formation:'1-2-1',benchSize:5});
+const teams=[team(people.slice(0,8)),team(people.slice(8))];
+const logos=['vfb-werther.png','ballerinas.png'].map(f=>new Uint8Array(fs.readFileSync(new URL('../public/brand/'+f,import.meta.url))));
+test('Hattorf-Format: 8/7 plus Freizeilen auf einer A4-Seite, feste Stammdaten',()=>{
+ const doc=createRosterPdf({teams,candidates:people,date:'2026-12-28',title:'Hallencup',logos});
+ assert.equal(doc.getNumberOfPages(),1);
+ assert.ok(doc.output().includes('/Subtype /Image'));
+ const rows=rosterRows(teams,people);
+ assert.equal(rows[0][0].fullName,'Testspielerin Beispiel 0 (TW)');
+ assert.equal(rows[1][2].number,'11');
+ assert.throws(()=>rosterRows(teams,people.map((p,i)=>i===0?{...p,number:''}:p)),/Rückennummer/);
+ assert.throws(()=>rosterRows(teams,people.map((p,i)=>i===0?{...p,fullName:''}:p)),/vollständiger Name/);
+});
+test('Stammdaten-Import ordnet eindeutig zu und lässt fehlende Nummern unverändert',()=>{
+ assert.deepEqual(parseRosterMetadata('Test 0;Test Vorname;19;2015-03-04\nTest 1;Anderes Kind;;',people),[{id:'id0',fullName:'Test Vorname',number:'19',birthDate:'2015-03-04'},{id:'id1',fullName:'Anderes Kind'}]);
+ assert.throws(()=>parseRosterMetadata('Unbekannt;Test;10;',people),/Unbekannter/);
+ assert.throws(()=>parseRosterMetadata('Test 0;Test;10;2026-02-31',people),/prüfen/);
+});
+test('Hallentaktik-PDF wird mit Halbfeld erstellt',()=>{
+ const doc=createSquadPdf({...teams[0],opponent:'Halle',date:'2026-12-28',location:'Sporthalle',time:'13:30'},{generatedBy:'Test',generatedAt:'2026-12-27T09:00:00Z',candidates:people,surface:'hall'});
+ assert.equal(doc.getNumberOfPages(),2);
+});
+export {people,teams,logos};

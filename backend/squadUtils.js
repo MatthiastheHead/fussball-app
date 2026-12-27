@@ -11,6 +11,35 @@ function settings(input) {
   if (homeVenue.length > 200) fail('Der Heimspielort darf höchstens 200 Zeichen lang sein.');
   return { fieldPlayers, benchSize, formation, homeVenue };
 }
+function rosterMetadata(input) {
+  const fields = {};
+  if (Object.hasOwn(input, 'fullName')) {
+    if (typeof input.fullName !== 'string' || input.fullName.trim().length > 100) fail('Vollständiger Name ist ungültig.');
+    fields.fullName = input.fullName.trim();
+  }
+  if (Object.hasOwn(input, 'birthDate')) {
+    if (typeof input.birthDate !== 'string' || (input.birthDate && !validDate(input.birthDate))) fail('Geburtsdatum ist ungültig.');
+    fields.birthDate = input.birthDate;
+  }
+  if (Object.hasOwn(input, 'number')) {
+    const number = String(input.number ?? '').trim();
+    if (number && !/^\d{1,2}$/.test(number)) fail('Rückennummer muss zwischen 0 und 99 liegen.');
+    fields.number = number;
+  }
+  return fields;
+}
+function rosterMetadataRows(rows, candidates) {
+  if (!Array.isArray(rows) || !rows.length || rows.length > 100) fail('Bitte 1 bis 100 Kaderzeilen auswählen.');
+  const seen = new Set();
+  return rows.map(row => {
+    const candidate = candidates.find(p => p.id === row?.id);
+    if (!candidate || seen.has(row.id)) fail('Unbekannte oder doppelte Spielerin in den Stammdaten.');
+    seen.add(row.id);
+    const fields = rosterMetadata(row);
+    if (!Object.keys(fields).length) fail('Keine neuen Stammdaten angegeben.');
+    return { candidate, fields };
+  });
+}
 function profile(input) {
   const name = String(input.name || '').trim();
   if (!name || name.length > 100) fail('Bitte einen Namen mit höchstens 100 Zeichen angeben.');
@@ -20,7 +49,7 @@ function profile(input) {
   if (String(input.note || '').length > 1000 || String(input.club || '').length > 100) fail('Notiz oder Verein ist zu lang.');
   const number = String(input.number || '');
   if (number && !/^\d{1,2}$/.test(number)) fail('Rückennummer muss zwischen 0 und 99 liegen.');
-  return { name, foot: input.foot, mainPosition: input.mainPosition || '', positions: [...new Set(input.positions)], number, note: String(input.note || '').trim(), club: String(input.club || '').trim(), inactive: input.inactive === true };
+  return { ...rosterMetadata(input), name, foot: input.foot, mainPosition: input.mainPosition || '', positions: [...new Set(input.positions)], number, note: String(input.note || '').trim(), club: String(input.club || '').trim(), inactive: input.inactive === true };
 }
 function captains(input, allowedIds) {
   const captainId = input.captainId || '', viceCaptainIds = input.viceCaptainIds || [];
@@ -55,4 +84,5 @@ function game(input, candidates) {
   const leaders = captains(input, [...seen]);
   return { ...config, fussballGameId, fussballTeamId, opponentTeamUrl, home: input.home === true, opponent, location, date: input.date, time: input.time, from: input.from, to: input.to, lineup, availableIds, ...leaders };
 }
-module.exports = { POSITIONS, validDate, settings, profile, game, captains };
+module.exports = { POSITIONS, validDate, settings, profile, game, captains, rosterMetadata, rosterMetadataRows };
+

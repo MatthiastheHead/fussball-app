@@ -2,7 +2,7 @@ import PlayerAvatar from './PlayerAvatar.jsx';
 import React, { useRef, useState } from 'react';
 import { POSITIONS, movePlayer, transferPlayer } from './squadUtils.js';
 
-export default function SquadPitch({ draft, candidates, busy, onChange, onError }) {
+export default function SquadPitch({ draft, candidates, busy, onChange, onError, surface='grass' }) {
   const [selected, setSelected] = useState(''), [ghost, setGhost] = useState(null);
   const root = useRef(null), pitch = useRef(null), drag = useRef(null), suppressClick = useRef(false);
   const chosen = draft.lineup.find(p => p.personId === selected);
@@ -50,7 +50,7 @@ export default function SquadPitch({ draft, candidates, busy, onChange, onError 
   return <div ref={root} className="squad-board">
     <p className="squad-help">Ziehe zwischen Feld und Bank. Auf eine Spielerin ziehen tauscht die Plätze. Alternativ beide Spielerinnen nacheinander antippen.</p>
     {chosen && <div className="squad-transfer-controls" role="group" aria-label={`Ziel für ${chosen.name}`}><strong className="app-person-label"><PlayerAvatar player={candidates.find(c => c.id === chosen.personId) || chosen}/><span>{chosen.name}</span></strong>{[['field', 'Aufs Feld'], ['keeper', 'Ins Tor'], ['bench', 'Auf die Bank']].map(([role, label]) => <button type="button" className="btn-edit" key={role} disabled={busy} onClick={() => transfer(selected, { role })}>{label}</button>)}<button type="button" className="btn-edit" onClick={() => setSelected('')}>Auswahl aufheben</button></div>}
-    <div ref={pitch} className="squad-pitch" data-squad-zone="pitch" aria-label="Grafische Aufstellung" onClick={e => { if (suppressClick.current) { suppressClick.current = false; return; } if (!chosen || busy) return; const rect = pitch.current.getBoundingClientRect(); transfer(selected, { role: chosen.role === 'keeper' ? 'keeper' : 'field', x: (e.clientX - rect.left) / rect.width * 100, y: (e.clientY - rect.top) / rect.height * 100 }); }}>
+    <div ref={pitch} className={'squad-pitch'+(surface==='hall'?' hall-pitch':'')} data-squad-zone="pitch" aria-label="Grafische Aufstellung" onClick={e => { if (suppressClick.current) { suppressClick.current = false; return; } if (!chosen || busy) return; const rect = pitch.current.getBoundingClientRect(); transfer(selected, { role: chosen.role === 'keeper' ? 'keeper' : 'field', x: (e.clientX - rect.left) / rect.width * 100, y: (e.clientY - rect.top) / rect.height * 100 }); }}>
       <div className="pitch-center" /><div className="pitch-box top" /><div className="pitch-box bottom" /><span className="pitch-direction">ANGRIFF ↑</span>
       {draft.lineup.filter(p => p.role !== 'bench').map(p => playerButton(p))}
     </div>

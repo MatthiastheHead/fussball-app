@@ -1,5 +1,5 @@
 const { hallEvent, validPhoto } = require('./hallUtils');
-const { settings, profile, game, validDate, captains } = require('./squadUtils');
+const { settings, profile, game, validDate, captains, rosterMetadataRows } = require('./squadUtils');
 const { teamUrl, fetchGames, fetchOpponentAnalysis } = require('./fussballSource');
 module.exports = function registerSquadRoutes({ app, Squad, Player, Training, requireAccess, requireAdmin }) {
   const access = requireAccess('squads');
@@ -103,6 +103,19 @@ module.exports = function registerSquadRoutes({ app, Squad, Player, Training, re
       await player.save();
     }
     if (row) Object.assign(row, fields, { guest }); else doc.profiles.push({ ...fields, playerId, guest });
+    await doc.save(); res.json(await output(doc));
+  }));
+  // Private roster metadata, linked by stable ID; does not rename players or rewrite history.
+  app.post('/squads/roster-metadata', requireAdmin, wrap(async (req, res) => {
+    const doc = await read(); checkVersion(req, doc);
+    const changes = rosterMetadataRows(req.body.rows, await candidates(doc));
+    for (const { candidate, fields } of changes) {
+      const row = candidate.playerId
+        ? doc.profiles.find(p => p.playerId === candidate.playerId)
+        : doc.profiles.find(p => !p.playerId && `g:${p._id}` === candidate.id);
+      if (row) Object.assign(row, fields);
+      else doc.profiles.push({ playerId: candidate.playerId, name: candidate.name, guest: candidate.guest, ...fields });
+    }
     await doc.save(); res.json(await output(doc));
   }));
   app.delete('/squads/people/:personId', requireAdmin, wrap(async (req, res) => {

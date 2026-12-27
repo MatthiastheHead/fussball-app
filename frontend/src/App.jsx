@@ -1,4 +1,4 @@
-// Version 12.7.2: Spielerinnenfotos auch in den PDF-Exporten.
+// Version 12.7.3: A4-Spielerlisten, feste Stammdaten und Hallendarstellung.
 
 import React, { useState, useEffect } from 'react';
 import SquadBrand from './SquadBrand.jsx';
@@ -305,7 +305,7 @@ export default function App() {
   const [showStartMenu, setShowStartMenu] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsCategory, setSettingsCategory] = useState(null);
-  const version = '12.7.2';
+  const version = '12.7.3';
   const isAdmin = !!sessionUser?.isAdmin;
   const isMainAdmin = !!sessionUser?.isMainAdmin;
   const canDeleteCash = sessionUser?.cashPermissions?.canDelete === true;

@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import PlayerAvatar from './PlayerAvatar.jsx';
 import SquadConfigFields from './SquadConfigFields.jsx';
+import { parseRosterMetadata } from './rosterMetadata.js';
 import { POSITIONS } from './squadUtils.js';
 
-const emptyProfile = { name: '', playerId: '', guest: true, foot: 'unbekannt', mainPosition: '', positions: [], number: '', club: '', note: '', inactive: false };
+const emptyProfile = { name: '', fullName: '', birthDate: '', playerId: '', guest: true, foot: 'unbekannt', mainPosition: '', positions: [], number: '', club: '', note: '', inactive: false };
 const emptyMember = { name: '', isTrainer: false, note: '', memberSince: '', inactive: false };
 
 export default function SquadSettings({ request, onProfileSaved }) {
@@ -14,6 +15,7 @@ export default function SquadSettings({ request, onProfileSaved }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [metadataText,setMetadataText]=useState(''), [metadataPreview,setMetadataPreview]=useState(null);
 
   async function call(path, method, body) {
     const res = await request(path, method ? {
@@ -102,7 +104,7 @@ export default function SquadSettings({ request, onProfileSaved }) {
     <PlayerAvatar player={p}/>
     <span className="roster-person-main">
       <strong>{p.number ? `#${p.number} ` : ''}{p.name}</strong>
-      <small>{p.mainPosition || 'Position offen'} · {p.foot || 'Fuß unbekannt'}{p.inactive ? ' · Inaktiv' : ''}</small>
+      <small>{p.fullName && p.fullName !== p.name ? p.fullName+' · ' : ''}{p.mainPosition || 'Position offen'} · {p.foot || 'Fuß unbekannt'}{p.inactive ? ' · Inaktiv' : ''}</small>
     </span>
     <div className="roster-person-actions">
       {!p.guest && <button className="btn-edit" disabled={busy} onClick={() => { const base = players.find(row => String(row._id) === String(p.playerId)); if (base) editMember(base); }}>Stammdaten</button>}
@@ -138,6 +140,14 @@ export default function SquadSettings({ request, onProfileSaved }) {
       <button className="btn-edit" disabled={busy} onClick={() => setMemberDraft({ ...emptyMember, isTrainer: true })}>+ Trainer</button>
     </div>
 
+    {data && <details className="squad-disclosure">
+      <summary>Stammdaten gesammelt ergänzen</summary>
+      <p>Je Zeile: Kurzname;Vollständiger Name;Rückennummer;Geburtsdatum (JJJJ-MM-TT, optional). Leere Nummern oder Daten behalten den bisherigen Wert.</p>
+      <label>Stammdatenliste<textarea className="squad-wide" rows={8} value={metadataText} disabled={busy} onChange={e=>{setMetadataText(e.target.value);setMetadataPreview(null);}} /></label>
+      <div className="task-toolbar"><button className="btn-edit" disabled={busy||!metadataText.trim()} onClick={()=>{try{setMetadataPreview(parseRosterMetadata(metadataText,roster));setError('');}catch(e){setError(e.message);setMetadataPreview(null);}}}>Zuordnung prüfen</button>
+      {metadataPreview&&<button className="btn-save-players" disabled={busy} onClick={()=>run(async()=>{setData(await call('squads/roster-metadata','POST',{version:data.version,rows:metadataPreview}));setMetadataText('');setMetadataPreview(null);setNotice('Stammdaten gespeichert.');await onProfileSaved?.();})}>Stammdatenliste speichern</button>}</div>
+      {metadataPreview&&<ul className="squad-profile-list">{metadataPreview.map(p=><li key={p.id}><span>{roster.find(r=>r.id===p.id)?.name} → {p.fullName}</span><strong>{p.number||roster.find(r=>r.id===p.id)?.number||'Nummer offen'}</strong></li>)}</ul>}
+    </details>}
     {memberDraft && <form className="cash-entry-section squad-fields roster-editor" onSubmit={e => { e.preventDefault(); run(saveMember); }}>
       <h3 className="app-person-label">{memberDraft._id && <PlayerAvatar player={players.find(p => p._id === memberDraft._id) || memberDraft}/>}<span>{memberDraft._id ? 'Stammdaten bearbeiten' : memberDraft.isTrainer ? 'Trainer anlegen' : 'Spielerin anlegen'}</span></h3>
       <label>Name<input required maxLength={100} value={memberDraft.name} disabled={busy} onChange={e => setMemberDraft({ ...memberDraft, name: e.target.value })} /></label>
@@ -161,6 +171,8 @@ export default function SquadSettings({ request, onProfileSaved }) {
     }); }}>
       <h3 className="app-person-label">{profileDraft.id && <PlayerAvatar player={roster.find(p => p.id === profileDraft.id) || profileDraft}/>}<span>{profileDraft.guest ? 'Gastspielerin bearbeiten' : 'Spielerinnenprofil bearbeiten'}</span></h3>
       <label>Name<input required maxLength={100} value={profileDraft.name} disabled={busy || (!!profileDraft.playerId && !profileDraft.guest)} onChange={e => setProfileDraft({ ...profileDraft, name: e.target.value })} /></label>
+      <label>Vollständiger Vor- und Nachname<input maxLength={100} value={profileDraft.fullName || ''} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, fullName: e.target.value })} /></label>
+      <label>Geburtsdatum<input type="date" value={profileDraft.birthDate || ''} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, birthDate: e.target.value })} /></label>
       <label>Rückennummer<input inputMode="numeric" maxLength={2} value={profileDraft.number} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, number: e.target.value })} /></label>
       <label>Starker Fuß<select value={profileDraft.foot} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, foot: e.target.value })}>{['unbekannt', 'links', 'rechts', 'beidfüßig'].map(v => <option key={v}>{v}</option>)}</select></label>
       <label>Stammposition<select value={profileDraft.mainPosition} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, mainPosition: e.target.value })}><option value="">Noch offen</option>{Object.entries(POSITIONS).map(([id, name]) => <option key={id} value={id}>{id} · {name}</option>)}</select></label>

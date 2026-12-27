@@ -5,7 +5,7 @@ import { POSITIONS } from './squadUtils.js';
 import { drawPdfPortrait, portraitTableHook } from './pdfPortrait.js';
 const clean = text => String(text || '').replace(/[\u0000-\u001f]/g, ' ');
 const dateLabel = date => String(date).split('-').reverse().join('.');
-export function createSquadPdf(game, { generatedBy, generatedAt, candidates = [] }) {
+export function createSquadPdf(game, { generatedBy, generatedAt, candidates = [], surface = 'grass' }) {
   const stamp = new Date(generatedAt);
   if (!generatedBy || Number.isNaN(stamp.getTime())) throw new Error('Benutzer oder Exportzeit fehlen.');
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -23,11 +23,22 @@ export function createSquadPdf(game, { generatedBy, generatedAt, candidates = []
   let y = 29 + heading.length * 5;
   text(`${dateLabel(game.date)} | ${game.time} Uhr | ${game.fieldPlayers}+1 | ${game.formation}`, 14, y, 10);
   y += 6; doc.setFontSize(10); const location = doc.splitTextToSize(`Spielort: ${clean(game.location) || 'Noch offen'}`, 180); doc.text(location, 14, y); y += location.length * 5 + 5;
-  const px = 32, py = y, pw = 146, ph = Math.min(175, 244 - py);
-  doc.setFillColor(...green); doc.rect(px, py, pw, ph, 'F');
-  doc.setDrawColor(215, 236, 218); doc.setLineWidth(.4); doc.rect(px, py, pw, ph); doc.line(px, py + ph / 2, px + pw, py + ph / 2);
-  doc.circle(px + pw / 2, py + ph / 2, 17); doc.rect(px + pw * .23, py, pw * .54, ph * .16); doc.rect(px + pw * .23, py + ph * .84, pw * .54, ph * .16);
-  text('ANGRIFF', px + 3, py + 5, 7, [226, 239, 228]);
+  const hall = surface === 'hall';
+  const px = 32, py = y, pw = 146, ph = Math.min(hall ? 140 : 175, 244 - py);
+  doc.setFillColor(...(hall ? [231,190,133] : green)); doc.rect(px, py, pw, ph, 'F');
+  if (hall) {
+    doc.setDrawColor(209,160,103);doc.setLineWidth(.15);
+    for(let i=1;i<13;i++)doc.line(px+pw*i/13,py,px+pw*i/13,py+ph);
+    doc.setDrawColor(255,244,220);doc.setLineWidth(.65);doc.rect(px,py,pw,ph);
+    doc.saveGraphicsState();doc.rect(px,py,pw,ph,null);doc.clip();doc.discardPath();doc.ellipse(px+pw/2,py,pw*.14,ph*.13,'S');doc.restoreGraphicsState();
+    doc.setDrawColor(255,244,220);doc.roundedRect(px+pw*.25,py+ph*.76,pw*.5,ph*.24,15,15,'S');
+    doc.setDrawColor(135,63,70);doc.rect(px+pw*.4,py+ph*.96,pw*.2,ph*.04,'S');
+    text('ANGRIFF',px+3,py+5,7,navy);
+  } else {
+    doc.setDrawColor(215,236,218);doc.setLineWidth(.4);doc.rect(px,py,pw,ph);doc.line(px,py+ph/2,px+pw,py+ph/2);
+    doc.circle(px+pw/2,py+ph/2,17);doc.rect(px+pw*.23,py,pw*.54,ph*.16);doc.rect(px+pw*.23,py+ph*.84,pw*.54,ph*.16);
+    text('ANGRIFF',px+3,py+5,7,[226,239,228]);
+  }
   const players = game.lineup.filter(p => p.role !== 'bench');
   players.forEach(p => {
     const x = px + Math.min(pw - 10, Math.max(10, pw * p.x / 100));
@@ -43,7 +54,7 @@ export function createSquadPdf(game, { generatedBy, generatedAt, candidates = []
     }
     const name = clean(p.name); 
     const short = name.length > 16 ? `${name.slice(0, 15)}.` : name;
-    doc.setFont('Squad','bold'); doc.setFontSize(8); doc.setTextColor(255,255,255);
+    doc.setFont('Squad','bold'); doc.setFontSize(8); doc.setTextColor(...(hall?navy:[255,255,255]));
     doc.text(short, x, yy + 9.5, { align: 'center' });
     doc.setFontSize(7); doc.text(p.position || 'F', x, yy + 13, {align:'center'});
   });
