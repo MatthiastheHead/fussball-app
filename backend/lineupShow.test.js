@@ -1,14 +1,15 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {defaultQuestions,DEFAULT_HINT,questions,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,digest,trainerCredential,loginParts}=require('./lineupShowUtils');
+const {defaultQuestions,grassQuestions,DEFAULT_HINT,questions,matchEvent,snapshot,windowFields,state,publicStatus,publicAttempt,statistics,digest,trainerCredential,loginParts}=require('./lineupShowUtils');
 const Show=require('./models/LineupShow'),Attempt=require('./models/LineupAttempt');
 const secret=Buffer.from('test-only'),showId='111111111111111111111111';
-const players=Array.from({length:6},(_,i)=>({id:'p:'+i,name:'Test'+i,fullName:'Test'+i+' Example',birthDate:'2015-01-01',number:String(i+1)}));
+const samplePhoto='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRuQAAAAASUVORK5CYII=';
+const players=Array.from({length:6},(_,i)=>({id:'p:'+i,name:'Test'+i,fullName:'Test'+i+' Example',birthDate:'2015-01-01',number:String(i+1),photo:i===0?samplePhoto:''}));
 const event={title:'Testturnier',date:'2026-12-28',time:'13:30',status:'proposal',teams:[{formation:'2-2',fieldPlayers:4,captainId:'p:1',lineup:players.map((p,i)=>({personId:p.id,role:i===0?'keeper':i===5?'bench':'field',position:i===0?'TW':'LV',x:20+i*10,y:20+i*10}))}]};
 const now=Date.now();
 const show={_id:showId,eventId:'test',...snapshot(event,players,secret,showId),questions:questions(defaultQuestions),hint:DEFAULT_HINT,releaseAt:new Date(now-1000),closeAt:new Date(now+600000),expiresAt:new Date(now+30*86400000)};
 test('Quiz enthält genau sieben auswertbare Fragen mit einer richtigen Antwort',()=>{
- assert.equal(questions(defaultQuestions).length,7);
+ assert.equal(questions(defaultQuestions).length,7);assert.equal(questions(grassQuestions).length,7);
  assert.throws(()=>questions(defaultQuestions.slice(1)));
  assert.throws(()=>questions(defaultQuestions.map((q,i)=>i===0?{...q,correct:3}:q)));
 });
@@ -21,7 +22,7 @@ test('Freigabe ist serverseitig, vor Freigabe und bei Pause kein Kader oder Frag
  assert.throws(()=>windowFields({releaseAt:new Date(now+1000),closeAt:new Date(now-1000)}));
 });
 test('Startaufstellung vollständig, keine doppelten Codes und keine Roh-Geburtsdaten im Snapshot',()=>{
- assert.equal(show.teams[0].lineup.length,6);assert.equal(show.players[0].digest,digest(secret,showId,'TEST0','2015'));
+ assert.equal(show.teams[0].lineup.length,6);assert.equal(show.teams[0].lineup[0].photo,samplePhoto);assert.equal(snapshot(event,players,secret,showId,false).teams[0].lineup[0].photo,'');assert.equal(show.players[0].digest,digest(secret,showId,'TEST0','2015'));
  assert.equal(show.teams[0].lineup[0].name,'Test0');assert.equal(show.players[0].name,'Test0 Example');
  assert.equal(JSON.stringify(show).includes('2015-01-01'),false);
  assert.throws(()=>snapshot({...event,teams:[{...event.teams[0],lineup:event.teams[0].lineup.slice(1)}]},players,secret,showId));
@@ -29,8 +30,11 @@ test('Startaufstellung vollständig, keine doppelten Codes und keine Roh-Geburts
  assert.throws(()=>snapshot(event,players.map((p,i)=>i===1?{...p,name:'Test0'}:p),secret,showId));
 });
 test('Quiz und Antworten werden getrennt, Teams nur nach Öffnung, keine Codes oder IDs im Spielerpayload',()=>{
- const empty=publicAttempt(show,{answers:[]});assert.equal(empty.hint,undefined);assert.equal(empty.teams,undefined);assert.equal(empty.questions[0].correct,undefined);assert.equal(empty.questions[0].explanation,undefined);assert.equal(empty.players,undefined);
+ const empty=publicAttempt(show,{answers:[]});assert.equal(empty.hint,undefined);assert.equal(empty.teams,undefined);assert.equal(empty.questions[0].correct,undefined);assert.equal(empty.questions[0].explanation,undefined);assert.equal(empty.players,undefined);assert.equal(empty.rosters,undefined);assert.equal(JSON.stringify(empty).includes(samplePhoto),false);
  const completed=publicAttempt(show,{answers:show.questions.map(q=>q.correct)});assert.equal(completed.complete,true);assert.equal(completed.hint,DEFAULT_HINT);assert.equal(completed.teams,undefined);
+ const stage1=publicAttempt(show,{answers:show.questions.map(q=>q.correct),teamsShownAt:new Date()});
+ assert.equal(stage1.teams,undefined);assert.equal(stage1.rosters[0].players.length,6);assert.equal(stage1.rosters[0].players[0].photo,samplePhoto);
+ assert.ok(stage1.rosters[0].players.every(p=>!Object.hasOwn(p,'position')&&!Object.hasOwn(p,'role')&&!Object.hasOwn(p,'x')&&!Object.hasOwn(p,'captain')));
  const opened=publicAttempt(show,{answers:show.questions.map(q=>q.correct),revealedAt:new Date()});assert.equal(opened.teams.length,1);assert.equal(JSON.stringify(opened).includes(show.players[0].digest),false);
 });
 test('Anmeldeprotokoll, Erstversuch pro Frage, Abschluss und Ansicht getrennt',()=>{
@@ -76,7 +80,9 @@ test('HTTP handler protects admin, enforces order and only reveals after all sev
  assert.equal((await invoke('POST','/answer',{token,index:2,answer:0})).code,400);
  assert.equal((await invoke('POST','/answer',{token:'bad',index:0,answer:0})).code,401);
  for(let i=0;i<7;i++){const a=await invoke('POST','/answer',{token,index:i,answer:show.questions[i].correct});assert.equal(a.code,200);assert.equal(a.data.answers.length,i+1);assert.equal(a.data.teams,undefined);}
- const reveal=await invoke('POST','/reveal',{token});assert.equal(reveal.code,200);assert.equal(reveal.data.teams.length,1);assert.ok(records[0].revealedAt);
+ assert.equal((await invoke('POST','/lineup',{token})).code,400);
+ const reveal=await invoke('POST','/reveal',{token});assert.equal(reveal.code,200);assert.equal(reveal.data.teams,undefined);assert.equal(reveal.data.rosters.length,1);assert.ok(records[0].teamsShownAt);assert.equal(records[0].revealedAt,undefined);
+ const finalReveal=await invoke('POST','/lineup',{token});assert.equal(finalReveal.code,200);assert.equal(finalReveal.data.teams.length,1);assert.ok(records[0].revealedAt);
  const again=await invoke('POST','/login',{name:'Test0',year:'2015'});assert.equal(again.code,200);assert.notEqual(again.data.token,token);
  const coach=await invoke('POST','/login',{name:'Trainer1980'});assert.equal(coach.code,200);assert.equal(records.at(-1).trainer,true);
  const ca=await invoke('POST','/answer',{token:coach.data.token,index:0,answer:0});assert.equal(ca.code,200);
@@ -90,4 +96,10 @@ test('Trainer-Codes funktionieren getrennt oder zusammen und werden ausschließl
  assert.deepEqual(loginParts({name:'Trainer1980'}),{name:'Trainer',year:'1980',key:'trainer'});
  assert.equal(trainerCredential({name:'Trainer',year:'1980'},secret).digest,trainerCredential({name:'Trainer1980'},secret).digest);
  assert.throws(()=>trainerCredential({name:'Trainer',year:'0000'},secret));
+});
+
+test('Freigabe für draußen verwendet das gespeicherte Spiel und nur dessen Kader',()=>{
+ const game={...event.teams[0],_id:'outdoor',opponent:'Testverein',date:event.date,time:event.time};
+ const doc={games:[game],hallEvents:[{...event,_id:'indoor'}]};
+ const grass=matchEvent(doc,'grass','outdoor');assert.equal(grass.title,'Spiel gegen Testverein');assert.equal(grass.teams.length,1);assert.equal(snapshot(grass,players,secret,showId).teams[0].lineup.length,6);assert.equal(matchEvent(doc,'hall','outdoor'),null);assert.equal(matchEvent(doc,'hall','indoor').title,event.title);
 });

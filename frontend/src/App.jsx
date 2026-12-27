@@ -5,6 +5,8 @@ import SquadBrand from './SquadBrand.jsx';
 import SquadModuleBrand from './SquadModuleBrand.jsx';
 import SquadPanel from './SquadPanel.jsx';
 import SquadSettings from './SquadSettings.jsx';
+import LineupShowSettings from './LineupShowSettings.jsx';
+import {version as appVersion} from '../package.json';
 import PlayerAvatar from './PlayerAvatar.jsx';
 import QRCode from 'qrcode';
 import BackupPanel from './BackupPanel.jsx';
@@ -305,7 +307,7 @@ export default function App() {
   const [showStartMenu, setShowStartMenu] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsCategory, setSettingsCategory] = useState(null);
-  const version = '12.7.3';
+  const version = appVersion;
   const isAdmin = !!sessionUser?.isAdmin;
   const isMainAdmin = !!sessionUser?.isMainAdmin;
   const canDeleteCash = sessionUser?.cashPermissions?.canDelete === true;
@@ -2700,6 +2702,7 @@ export default function App() {
             {
               key: 'squad-settings', icon: '⚽', title: 'Spielkader', description: 'Spielstärke, Positionen und Spielerinnen verwalten.', meta: 'Aufstellung und Profile',
             },
+            { key: 'lineup-show', icon: '📣', title: 'Mannschaftskader-Show', description: 'Halle und draußen, Freischaltung, Quiz, Trainerzugänge und Auswertung.', meta: 'Kader-Enthüllung' },
             {
               key: 'cash-admin',
               icon: '💰',
@@ -3241,6 +3244,7 @@ export default function App() {
           </div>
         </section>
         )}
+        {settingsCategory === 'lineup-show' && isAdmin && <LineupShowSettings key={authToken} request={authenticatedRequest} />}
         {settingsCategory === 'squad-settings' && isAdmin && <SquadSettings request={authenticatedRequest} onProfileSaved={refetchAll} />}
         {settingsCategory === 'cash-admin' && isAdmin && (
           <section className="cash-opening-section">
