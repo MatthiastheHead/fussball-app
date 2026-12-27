@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {LineupTeams,ReleaseCountdown} from './LineupShow.jsx';
 import {selectPresentationEvent} from './navigation.js';
 import {moodOptions} from './lineupMoodOptions.js';
+import {teamFeedbackOptions} from './lineupTeamFeedbackOptions.js';
 const LINK='https://squad.kopf.uk/Mannschaftskader';
 const format=v=>v?new Date(v).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Berlin'})+' Uhr':'–';
 const localValue=value=>{if(!value)return '';const d=new Date(value);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
@@ -41,6 +42,33 @@ function MoodDashboard({mood}){
   })}</div>
  </section>;
 }
+function TeamFeedbackDashboard({feedback}){
+ const counts=feedback?.counts||[0,0,0,0,0],total=feedback?.total||0;
+ const share=total?Math.round((counts[3]+counts[4])/total*100):null;
+ const responses=feedback?.responses,comments=responses?.filter(r=>r.comment)||[],wishes=responses?.filter(r=>r.wish)||[];
+ const ratingOption=rating=>teamFeedbackOptions.find(o=>o.rating===rating);
+ const feedbackRows=(rows,field)=>rows.map((entry,i)=>{const option=ratingOption(entry.rating);return <div className="ls-admin-feedback-text" key={i}><span style={{'--feedback-color':option?.color}} className="ls-feedback-rating-tag">{option?.emoji} {option?.label}</span><div>{entry[field]}</div></div>;});
+ return <section className="ls-admin-mood ls-admin-team-feedback" aria-label="Zufriedenheit mit der Teameinteilung">
+  <h4>Feedback zur Teameinteilung</h4>
+  <div className="ls-admin-mood-sub">Rückmeldungen der Spielerinnen nach der Team-Enthüllung. Ohne Namensanzeige.</div>
+  <div className="ls-admin-mood-metrics">
+   <div><span>Abgegebene Rückmeldungen</span><strong>{total}</strong></div>
+   <div><span>Superzufrieden / zufrieden</span><strong>{share===null?'–':share+' %'}</strong></div>
+  </div>
+  <div className="ls-admin-mood-summary">{total?counts[2]+counts[1]+counts[0]+' Rückmeldungen mit Verbesserungsbedarf.':'Noch keine Rückmeldungen vorhanden.'}</div>
+  <div className="ls-admin-mood-chart">{teamFeedbackOptions.map(option=>{
+   const count=counts[option.rating-1]||0,pct=total?Math.round(count/total*100):0;
+   return <div className="ls-admin-mood-row" key={option.rating} style={{'--mood-color':option.color}}>
+    <span className="ls-admin-feedback-emoji" aria-hidden="true">{option.emoji}</span><div className="ls-admin-mood-detail"><strong>{option.label}</strong><div className="ls-admin-mood-bar" aria-hidden="true"><div style={{width:pct+'%'}}/></div></div><div className="ls-admin-mood-value"><strong>{pct} %</strong><small>{count} {count===1?'Stimme':'Stimmen'}</small></div>
+   </div>;
+  })}</div>
+  <h5>Kommentare ({feedback?.commentCount||0})</h5>
+  {comments.length?feedbackRows(comments,'comment'):<p>{feedback?.commentCount?'Klicke auf „Auswertung laden“, um die Kommentare zu lesen.':'Keine Kommentare vorhanden.'}</p>}
+  <h5>Wünsche fürs nächste Mal ({feedback?.wishCount||0})</h5>
+  {wishes.length?feedbackRows(wishes,'wish'):<p>{feedback?.wishCount?'Klicke auf „Auswertung laden“, um die Wünsche zu lesen.':'Keine Wünsche vorhanden.'}</p>}
+  {!!feedback?.trainerCount&&<details className="ls-admin-feedback-tests"><summary>{feedback.trainerCount} Trainer-Testfeedback(s) · nicht in der Auswertung</summary>{feedback.trainerResponses?feedback.trainerResponses.map((r,i)=><div className="ls-admin-feedback-text" key={i}><strong>{ratingOption(r.rating)?.emoji} {ratingOption(r.rating)?.label}</strong>{r.comment&&<div>Kommentar: {r.comment}</div>}{r.wish&&<div>Wunsch: {r.wish}</div>}</div>):<p>Testfeedback über „Auswertung laden“ abrufen.</p>}</details>}
+ </section>;
+}
 function StatsDashboard({stats}) {
  const total=stats.people.length,rows=stats.questionStats,answers=rows.reduce((n,q)=>n+q.answered,0),correct=rows.reduce((n,q)=>n+q.correct,0);
  const colors=['blue','green','gold','purple'];
@@ -67,7 +95,7 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  async function load(){const r=await call('');setAdmin(r);return r;}
  useEffect(()=>{let mounted=true;(async()=>{try{const r=await call('');if(!mounted)return;setAdmin(r);const current=r.active;const event=selectPresentationEvent(selectable,current,initialSelection,today());const surface=event?.surface||initialSelection?.surface||'hall';setForm({eventId:event?._id||'',surface,showPhotos:current?.showPhotos!==false,releaseAt:'',closeAt:event?event.date+'T23:59':'',...defaultsFor(r,surface),...(current&&current.eventId===event?._id&&(current.surface||'hall')===surface?{hint:current.hint,questions:structuredClone(current.questions)}:{})});if(current){setPeriod({releaseAt:localValue(current.releaseAt),closeAt:localValue(current.closeAt)});setStatsId(current.id);}}catch(e){if(mounted)setError(e.message);}})();return()=>{mounted=false;};},[]);
  async function run(fn){if(busy)return;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}
- async function readStats(id){if(!id)return;const r=await call('/statistics/'+id);setStats(r);setStatsId(id);setAdmin(a=>({...a,history:a.history.map(h=>h.id===id?{...h,attemptCount:r.attemptCount,mood:r.mood??h.mood}:h)}));}
+ async function readStats(id){if(!id)return;const r=await call('/statistics/'+id);setStats(r);setStatsId(id);setAdmin(a=>({...a,history:a.history.map(h=>h.id===id?{...h,attemptCount:r.attemptCount,mood:r.mood??h.mood,teamFeedback:r.teamFeedback??h.teamFeedback}:h)}));}
  const selectedHistory=admin?.history?.find(h=>h.id===statsId),oldCount=admin?.history?.filter(h=>!h.isCurrent).length||0;
  const selectedAttemptCount=selectedHistory?.attemptCount??0;
  async function changeProtocol(kind){
@@ -122,14 +150,14 @@ export default function LineupShowAdmin({request,events=[],games=[],candidates=[
  {preview&&<details className="ls-admin-question"><summary>Vorschau der Startaufstellungen mit Jokern</summary><LineupTeams teams={preview} surface={form.surface}/></details>}
  <button type="submit" className="btn-save-players" disabled={busy||!chosen||missing.length>0||form.questions.length!==7}>Show speichern und Freischaltung planen</button>
  </form>
- <hr/><h3>Protokolle und Auswertungen</h3><p>Die Auswertung berücksichtigt für die Trainingsschwerpunkte den jeweils ersten Versuch. Wiederholungen bleiben im Protokoll. Show-, Stimmungs- und Protokolldaten werden nach Ende 30 Tage aufbewahrt.</p>
+ <hr/><h3>Protokolle und Auswertungen</h3><p>Die Auswertung berücksichtigt für die Trainingsschwerpunkte den jeweils ersten Versuch. Wiederholungen bleiben im Protokoll. Show-, Stimmungs-, Feedback- und Protokolldaten werden nach Ende 30 Tage aufbewahrt.</p>
  <section className="ls-protocol-manager">
- <div className="ls-admin-grid"><label>Veröffentlichung<select value={statsId} disabled={busy} onChange={e=>{setStats(null);setStatsId(e.target.value);setProtocolNotice('');setProtocolError('');}}><option value="">Auswählen</option>{admin.history?.map(h=><option key={h.id} value={h.id}>{h.isCurrent?'Aktuell':'Alt'} · {h.surface==='grass'?'Draußen':'Halle'} · {h.title} · {format(h.releaseAt)} · {h.attemptCount??0} Anmeldung(en) · {h.mood?.total??0} Stimm(en)</option>)}</select></label><button type="button" className="btn-edit" disabled={busy||!statsId} onClick={()=>run(()=>readStats(statsId))}>Auswertung laden</button></div>
+ <div className="ls-admin-grid"><label>Veröffentlichung<select value={statsId} disabled={busy} onChange={e=>{setStats(null);setStatsId(e.target.value);setProtocolNotice('');setProtocolError('');}}><option value="">Auswählen</option>{admin.history?.map(h=><option key={h.id} value={h.id}>{h.isCurrent?'Aktuell':'Alt'} · {h.surface==='grass'?'Draußen':'Halle'} · {h.title} · {format(h.releaseAt)} · {h.attemptCount??0} Anmeldung(en) · {h.mood?.total??0} Stimm(en) · {h.teamFeedback?.total??0} Feedback(s)</option>)}</select></label><button type="button" className="btn-edit" disabled={busy||!statsId} onClick={()=>run(()=>readStats(statsId))}>Auswertung laden</button></div>
  {selectedHistory&&<div className="ls-protocol-status"><strong>{selectedHistory.isCurrent?'Aktuelle Veröffentlichung':'Alte Veröffentlichung'}</strong><span className={'ls-tag '+(selectedAttemptCount?'warn':'good')}>{selectedAttemptCount===0?'Protokoll leer':selectedAttemptCount+' Anmeldungen'}</span><div className="ls-admin-controls"><button type="button" className="btn-delete" disabled={busy||selectedHistory.canClear===false} onClick={()=>changeProtocol('clear')}>Protokoll leeren</button>{!selectedHistory.isCurrent&&<button type="button" className="btn-delete" disabled={busy} onClick={()=>changeProtocol('delete')}>Alte Veröffentlichung löschen</button>}</div>{selectedHistory.canClear===false&&<small>Die aktuelle Show ist freigeschaltet. Zum Leeren bitte zuerst pausieren.</small>}</div>}
  {oldCount>0&&<div className="ls-protocol-bulk"><span>{oldCount} ältere {oldCount===1?'Veröffentlichung':'Veröffentlichungen'}</span><button type="button" className="btn-delete" disabled={busy} onClick={()=>changeProtocol('old')}>Alle alten Veröffentlichungen löschen</button></div>}
  {protocolNotice&&<p className="ls-tag good ls-protocol-message" role="status">{protocolNotice}</p>}{protocolError&&<p className="login-error" role="alert">{protocolError}</p>}
  </section>
- {selectedHistory&&<MoodDashboard mood={selectedHistory.mood}/>}
+ {selectedHistory&&<><MoodDashboard mood={selectedHistory.mood}/><TeamFeedbackDashboard feedback={selectedHistory.teamFeedback}/></>}
  {stats&&<><h3>Anmeldeprotokoll und Quiz-Auswertung</h3><StatsDashboard stats={stats}/></>}
  </>}
  </section>;

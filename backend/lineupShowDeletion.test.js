@@ -70,6 +70,17 @@ test('Historische Spannungs-Auswertung bleibt nach Protokollleeren verfügbar un
  assert.equal((await f.post('/delete/:id',{confirm:true},IDs[1])).code,200);
  assert.equal((await f.history()).data.history.some(x=>x.id===IDs[1]),false);
 });
+test('Teameinteilungsfeedback bleibt in der alten Auswertung und wird mit der Veröffentlichung entfernt',async()=>{
+ const f=fixture(),key='c'.repeat(64);
+ f.shows[1].teamFeedback={[key]:{rating:3,comment:'Privater Kommentar',wish:'Privater Wunsch',trainer:false}};
+ const h=await f.history();const old=h.data.history.find(x=>x.id===IDs[1]);
+ assert.deepEqual(old.teamFeedback,{counts:[0,0,1,0,0],total:1,commentCount:1,wishCount:1,trainerCount:0});
+ assert.ok(!JSON.stringify(h.data).includes(key));assert.ok(!JSON.stringify(h.data).includes('Privater Kommentar'));
+ assert.equal((await f.post('/clear/:id',{confirm:true},IDs[1])).code,200);
+ assert.equal((await f.history()).data.history.find(x=>x.id===IDs[1]).teamFeedback.total,1);
+ assert.equal((await f.post('/delete/:id',{confirm:true},IDs[1])).code,200);
+ assert.equal((await f.history()).data.history.some(x=>x.id===IDs[1]),false);
+});
 test('Unvollständige Löschung meldet Serverfehler statt Erfolg',async()=>{
  const f=fixture();f.fault();
  assert.equal((await f.post('/clear/:id',{confirm:true},IDs[1])).code,503);

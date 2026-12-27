@@ -112,3 +112,27 @@
 .ls-scheduled-release{scroll-margin-top:90px;animation:ls-stage-enter .45s both}@media(prefers-reduced-motion:reduce){.ls-scheduled-release{animation:none}}
 
 .lineup-show .ls-release-teaser{max-width:540px;margin:0 auto 12px;color:#aeeaff;font-size:clamp(20px,5vw,27px);line-height:1.26;font-weight:800;text-wrap:balance}
+
+/* Private team feedback after the roster reveal. */
+.ls-feedback-notice{display:grid;gap:6px;color:#e5f3ff;background:#183754;border:1px solid #5781aa;border-radius:12px;padding:14px;text-align:left;margin:16px 0 0;font-size:14px;line-height:1.45}
+.ls-feedback-notice strong{color:#aeeaff;font-size:16px}
+.lineup-show .ls-team-feedback h2{color:#aeeaff;font-size:clamp(23px,5vw,29px);margin-bottom:10px}
+.lineup-show .ls-team-feedback>p{font-size:clamp(16px,4.4vw,20px);font-weight:750;margin:8px 0 14px}
+.ls-team-feedback form{margin-top:12px;gap:16px}.ls-feedback-ratings{display:grid;gap:8px}
+.lineup-show .ls-feedback-ratings .ls-feedback-rating{display:grid;grid-template-columns:clamp(66px,18vw,82px) minmax(0,1fr) auto;align-items:center;gap:8px;min-height:55px;width:100%;padding:9px 10px;margin:0;text-align:left;background:#10263e;color:#edf8ff;border:1px solid #6584a3;border-left:4px solid var(--feedback-color)}
+.ls-feedback-rating>span{font-size:clamp(22px,6.3vw,30px);line-height:1.15;letter-spacing:-.09em}.ls-feedback-rating strong{font-size:clamp(14px,4vw,17px);line-height:1.25}.ls-feedback-rating b{color:var(--feedback-color);font-size:18px}
+.lineup-show .ls-feedback-ratings .ls-feedback-rating.selected{background:#304d64;border-color:var(--feedback-color);box-shadow:0 0 0 2px var(--feedback-color)}
+.ls-team-feedback label{font-size:15px;line-height:1.4}.ls-team-feedback label small{font-weight:550;font-size:12px;color:#c5d9ec}
+.ls-team-feedback textarea{min-height:84px;resize:vertical;border:1px solid #7990ad;border-radius:10px;background:#0d1c32;color:#fff;padding:11px;width:100%;font:inherit}
+.ls-team-feedback .ls-feedback-private{font-size:12px;line-height:1.45;color:#c5d9ec}.lineup-show .ls-feedback-error{margin:0;color:#ffbec7;font-size:13px}
+.lineup-show .ls-team-feedback .ls-feedback-edit{background:#294663;color:#e3f3ff;border:1px solid #678bad;width:100%;margin-top:4px}
+.ls-feedback-saved{text-align:center;background:#173f3b;border:1px solid #57b991;border-radius:12px;padding:16px}.ls-feedback-saved strong{font-size:19px;color:#a6f2c5}.lineup-show .ls-feedback-saved p{font-size:14px;margin:8px 0 12px}
+.ls-admin-feedback-emoji{font-size:clamp(18px,5vw,26px);min-width:46px;letter-spacing:-.08em;line-height:1.15}
+.ls-admin-team-feedback .ls-admin-mood-metrics>div:nth-child(2){background:#197a53}
+.ls-admin-team-feedback h5{font-size:15px;margin:17px 0 8px;color:#153a67}
+.ls-admin-team-feedback p{margin:8px 0;color:#405b77;font-size:13px}
+.ls-admin-feedback-text{margin:8px 0;padding:10px 12px;border:1px solid #c9d6e5;background:#fff;border-radius:10px;color:#213951;font-size:14px;line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap}
+.ls-feedback-rating-tag{display:inline-flex;font-weight:750;border-left:4px solid var(--feedback-color);padding:3px 8px;background:#edf4fb;border-radius:6px;margin-bottom:6px;font-size:12px}
+.ls-admin-feedback-tests{margin-top:14px;border:1px solid #9aafc9;padding:10px;border-radius:8px;font-size:13px}.ls-admin-feedback-tests summary{cursor:pointer;font-weight:650}
+
+.ls-feedback-private-top{display:block;margin:0 0 12px;border-left:3px solid #79b4ef;padding:7px 10px;background:#1a3b59;border-radius:6px}
