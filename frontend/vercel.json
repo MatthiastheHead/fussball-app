@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/Mannschaftskader", "destination": "/Mannschaftskader/index.html" },
+    { "source": "/Mannschaftskader/", "destination": "/Mannschaftskader/index.html" }
+  ]
+}

@@ -30,7 +30,7 @@ observer.observe(document.documentElement, { childList: true, subtree: true })
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    {/^\/mannschaftskader\/?$/i.test(window.location.pathname) ? <LineupShow /> : <App />}
+    {/^\/mannschaftskader(?:\/index\.html)?\/?$/i.test(window.location.pathname) ? <LineupShow /> : <App />}
   </React.StrictMode>
 )
 
