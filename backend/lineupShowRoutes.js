@@ -64,11 +64,25 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   const show=await latest();
   if(state(show)!=='scheduled'||moodPollId(secret,show)!==pollId)fail('Diese Abstimmung ist nicht mehr geöffnet. Bitte neu laden.',409);
   const key=moodVoterKey(secret,show,voter),path='moodVotes.'+key;
-  // Atomic per-device upsert. A repeat vote overwrites its previous value.
-  // Limit anonymous poll size without blocking changes to existing votes.
-  const updated=await Show.findOneAndUpdate({_id:show._id,paused:{$ne:true},releaseAt:{$gt:new Date()},$or:[{[path]:{$exists:true}},{$expr:{$lt:[{$size:{$objectToArray:{$ifNull:['$moodVotes',{}]}}},MAX_MOOD_VOTES]}}]},{$set:{[path]:level},$inc:{moodRevision:1}},{new:true,runValidators:true}).select('moodVotes moodRevision releaseAt paused').lean();
-  if(!updated)fail('Abstimmung nicht mehr verfügbar. Bitte aktualisieren.',409);
-  res.json(moodSnapshot(secret,updated));
+  const voteValue=s=>s.moodVotes instanceof Map?s.moodVotes.get(key):s.moodVotes?.[key];
+  function existingVote(s){
+   const selectedLevel=voteValue(s);
+   if(!Number.isInteger(selectedLevel)||selectedLevel<0||selectedLevel>4)return false;
+   const result={...moodSnapshot(secret,s),selectedLevel};
+   if(level===selectedLevel)res.json(result);
+   else res.status(409).json({...result,error:'Du hast bereits abgestimmt. Deine erste Stimme bleibt bestehen.'});
+   return true;
+  }
+  if(existingVote(show))return;
+  // A conditional atomic write ensures the very first vote wins permanently,
+  // even when a device submits two different choices concurrently.
+  const updated=await Show.findOneAndUpdate({_id:show._id,paused:{$ne:true},releaseAt:{$gt:new Date()},[path]:{$exists:false},$expr:{$lt:[{$size:{$objectToArray:{$ifNull:['$moodVotes',{}]}}},MAX_MOOD_VOTES]}},{$set:{[path]:level},$inc:{moodRevision:1}},{new:true,runValidators:true}).select('moodVotes moodRevision releaseAt paused').lean();
+  if(updated)return res.json({...moodSnapshot(secret,updated),selectedLevel:level});
+  // A duplicate or retried submission may have won the race. Return only that
+  // browser's existing selection alongside the aggregate, never any voter keys.
+  const current=await latest();
+  if(state(current)==='scheduled'&&moodPollId(secret,current)===pollId&&existingVote(current))return;
+  fail('Abstimmung nicht mehr verfügbar. Bitte aktualisieren.',409);
  }));
  app.post(publicPath+'/login',wrap(async(req,res)=>{
   const show=await active(), row=limit(req);

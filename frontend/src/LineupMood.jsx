@@ -25,23 +25,29 @@ export default memo(function LineupMood({mood,submitVote}){
   window.addEventListener('storage',sync);return()=>window.removeEventListener('storage',sync);
  },[mood.pollId]);
  async function vote(level){
-  if(sending.current)return;
+  if(sending.current||saved.current.level!==null)return;
   sending.current=true;setPending(true);setError('');
   try{
    if(!saved.current.voter){const fresh=loadVote(mood.pollId);if(fresh.voter)saved.current=fresh;}
+   if(saved.current.level!==null){setSelected(saved.current.level);return;}
    if(!saved.current.voter){saved.current={pollId:mood.pollId,voter:voterId(),level:null};storeVote(saved.current);}
    const next=await submitVote({pollId:mood.pollId,voter:saved.current.voter,level});
    if(next.pollId!==mood.pollId)throw new Error('Die Abstimmung wurde geändert.');
-   saved.current={...saved.current,level};storeVote(saved.current);
-   setSelected(level);apply(next);
-  }catch(e){setError(e.message||'Stimme konnte nicht gespeichert werden. Versuche es erneut.');}
+   const accepted=Number.isInteger(next.selectedLevel)?next.selectedLevel:level;
+   saved.current={...saved.current,level:accepted};storeVote(saved.current);
+   setSelected(accepted);apply(next);
+  }catch(e){
+   const prior=e.data;
+   if(prior?.pollId===mood.pollId&&Number.isInteger(prior.selectedLevel)&&prior.selectedLevel>=0&&prior.selectedLevel<5){saved.current={...saved.current,level:prior.selectedLevel};storeVote(saved.current);setSelected(prior.selectedLevel);apply(prior);}
+   else setError(e.message||'Stimme konnte nicht gespeichert werden. Versuche es erneut.');
+  }
   finally{sending.current=false;setPending(false);}
  }
  const {counts,total}=result;
  return <section className="ls-mood" aria-labelledby="ls-mood-title">
-  <div className="ls-mood-intro"><h2 id="ls-mood-title">Wie gespannt bist du?</h2><p>Tippe auf deinen Smiley!</p></div>
+  <div className="ls-mood-intro"><h2 id="ls-mood-title">Wie gespannt bist du?</h2><p>Wähle deinen Smiley. Deine Stimme ist endgültig!</p></div>
   <div className="ls-mood-options" role="group" aria-label="Deine Spannung">
-   {options.map((opt,i)=><button type="button" key={i} style={{'--mood-color':opt.color}} className={'ls-mood-option'+(selected===i?' picked':'')} aria-label={opt.label+' · '+counts[i]+' Stimmen'} aria-pressed={selected===i} disabled={pending} onClick={()=>vote(i)} title={opt.label}>
+   {options.map((opt,i)=><button type="button" key={i} style={{'--mood-color':opt.color}} className={'ls-mood-option'+(selected===i?' picked':'')} aria-label={opt.label+' · '+counts[i]+' Stimmen'} aria-pressed={selected===i} disabled={pending||selected!==null} onClick={()=>vote(i)} title={opt.label}>
     <span className="ls-mood-emoji" aria-hidden="true">{opt.emoji}</span><span className="ls-mood-label">{opt.label}</span><strong>{total?Math.round(counts[i]/total*100):0}%</strong>
    </button>)}
   </div>
@@ -49,7 +55,7 @@ export default memo(function LineupMood({mood,submitVote}){
    <div className="ls-mood-result-head"><span className="ls-mood-live"><i/> Team-Tendenz</span><span>{total} {total===1?'Stimme':'Stimmen'}</span></div>
    <div className="ls-mood-meter" role="img" aria-label={options.map((opt,i)=>opt.label+': '+counts[i]+' Stimmen').join(', ')}>{total>0&&options.map((opt,i)=>counts[i]>0?<div key={i} style={{width:counts[i]/total*100+'%',background:opt.color}}/>:null)}</div>
    <strong className="ls-mood-trend" aria-live="polite">{dominant(counts,total)}</strong>
-   <small>{pending?'Deine Stimme wird gespeichert …':selected===null?'Stimme anonym ab. Die Stimmung aktualisiert sich automatisch.':'Deine Stimme zählt! Du kannst sie jederzeit ändern.'}</small>
+   <small>{pending?'Deine Stimme wird gespeichert …':selected===null?'Stimme anonym ab. Die Stimmung aktualisiert sich automatisch.':'Deine Stimme ist gespeichert und kann nicht mehr geändert werden.'}</small>
    {error&&<p className="ls-mood-error" role="alert">{error}</p>}
   </div>
  </section>;

@@ -12,7 +12,7 @@ export function ReleaseCountdown({releaseAt,now,compact=false}){
 }
 async function call(path,body){
  const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),22000);
- try{const response=await fetch(API+'/lineup-show/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:ctrl.signal});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error||'Bitte später erneut versuchen.'),{status:response.status});return data;}
+ try{const response=await fetch(API+'/lineup-show/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:ctrl.signal});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error||'Bitte später erneut versuchen.'),{status:response.status,data});return data;}
  finally{clearTimeout(timeout);}
 }
 const submitMood=body=>call('mood',body);
