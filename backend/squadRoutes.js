@@ -136,7 +136,7 @@ module.exports = function registerSquadRoutes({ app, Squad, Player, Training, re
     }
     const profileId = personId.slice(2);
     const legacy = doc.profiles.find(p => !p.playerId && String(p._id) === profileId);
-    if (!legacy) fail('Gastspielerin nicht gefunden.', 404);
+    if (!legacy) fail('Spielerin nicht gefunden.', 404);
     doc.profiles = doc.profiles.filter(p => String(p._id) !== profileId);
     if (doc.captainId === personId) doc.captainId = '';
     doc.viceCaptainIds = (doc.viceCaptainIds || []).filter(id => id !== personId);
@@ -146,10 +146,10 @@ module.exports = function registerSquadRoutes({ app, Squad, Player, Training, re
   }));
   app.delete('/squads/guests/:playerId', requireAdmin, wrap(async (req, res) => {
     const playerId = String(req.params.playerId || '');
-    if (!/^[a-f\d]{24}$/i.test(playerId)) fail('Ungültige Gastspielerin.');
+    if (!/^[a-f\d]{24}$/i.test(playerId)) fail('Ungültige Spielerin.');
     const doc = await read();
     const row = doc.profiles.find(p => p.playerId === playerId && p.guest === true);
-    if (!row) fail('Gastspielerin nicht gefunden.', 404);
+    if (!row) fail('Spielerin nicht gefunden.', 404);
     const personId = `p:${playerId}`;
     doc.profiles = doc.profiles.filter(p => p.playerId !== playerId);
     if (doc.captainId === personId) doc.captainId = '';

@@ -9,9 +9,9 @@ const people=Array.from({length:15},(_,i)=>({id:'id'+i,name:'Test '+i,fullName:'
 const team=(list)=>({lineup:list.map((p,i)=>({...((i<5)?slots('1-2-1')[i]:{role:'bench',position:'',x:50,y:50}),personId:p.id,name:p.name})), captainId:list[2].id,viceCaptainIds:[],fieldPlayers:4,formation:'1-2-1',benchSize:5});
 const teams=[team(people.slice(0,8)),team(people.slice(8))];
 const logos=['vfb-werther.png','ballerinas.png'].map(f=>new Uint8Array(fs.readFileSync(new URL('../public/brand/'+f,import.meta.url))));
-test('Hattorf-Format: 8/7 plus Freizeilen auf einer A4-Seite, feste Stammdaten',()=>{
+test('Hattorf-Format: pro Team eine A4-Seite mit Freizeilen und festen Stammdaten',()=>{
  const doc=createRosterPdf({teams,candidates:people,date:'2026-12-28',title:'Hallencup',logos});
- assert.equal(doc.getNumberOfPages(),1);
+ assert.equal(doc.getNumberOfPages(),2);
  assert.ok(doc.output().includes('/Subtype /Image'));
  const rows=rosterRows(teams,people);
  assert.equal(rows[0][0].fullName,'Testspielerin Beispiel 0 (TW)');
@@ -29,5 +29,17 @@ test('Stammdaten-Import ordnet eindeutig zu und lässt fehlende Nummern unverän
 test('Hallentaktik-PDF wird mit Halbfeld erstellt',()=>{
  const doc=createSquadPdf({...teams[0],opponent:'Halle',date:'2026-12-28',location:'Sporthalle',time:'13:30'},{generatedBy:'Test',generatedAt:'2026-12-27T09:00:00Z',candidates:people,surface:'hall'});
  assert.equal(doc.getNumberOfPages(),2);
+});
+test('einzelnes Team behält Teamnummer, Logos und optionale Trainerzeile',()=>{
+ const first=createRosterPdf({teams:[teams[1]],teamLabels:['VfB Werther 2'],candidates:people,date:'2026-12-28',trainersByTeam:[''],logos});
+ const second=createRosterPdf({teams,candidates:people,date:'2026-12-28',trainersByTeam:['Trainer Alpha','Trainer Beta'],logos});
+ assert.equal(first.getNumberOfPages(),1);
+ assert.equal(second.getNumberOfPages(),2);
+ assert.ok(first.output().includes('/Subtype /Image'));
+});
+test('maximaler Rasenkader bleibt auf einer A4-Seite',()=>{
+ const candidates=Array.from({length:26},(_,i)=>({id:'big'+i,name:'Test '+i,fullName:'Testspielerin Beispiel '+i,number:String(i+1),birthDate:'2015-03-04'}));
+ const doc=createRosterPdf({teams:[team(candidates)],candidates,date:'2026-12-28',logos,trainersByTeam:['']});
+ assert.equal(doc.getNumberOfPages(),1);
 });
 export {people,teams,logos};

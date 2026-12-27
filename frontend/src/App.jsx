@@ -2048,7 +2048,7 @@ export default function App() {
   }
 
   if (showSquads && canAccess('squads')) {
-    return <SquadPanel key={authToken} username={loggedInUser} request={authenticatedRequest} onRosterChange={refreshPlayers} onBack={() => { setShowSquads(false); setShowStartMenu(true); }} />;
+    return <SquadPanel trainers={players.filter(p=>p.isTrainer)} key={authToken} username={loggedInUser} request={authenticatedRequest} onRosterChange={refreshPlayers} onBack={() => { setShowSquads(false); setShowStartMenu(true); }} />;
   }
 
   if (showTasks && canAccess('tasks')) {
@@ -2698,7 +2698,7 @@ export default function App() {
       ...(isAdmin
         ? [
             {
-              key: 'squad-settings', icon: '⚽', title: 'Spielkader', description: 'Spielstärke, Positionen und Gastspielerinnen verwalten.', meta: 'Aufstellung und Profile',
+              key: 'squad-settings', icon: '⚽', title: 'Spielkader', description: 'Spielstärke, Positionen und Spielerinnen verwalten.', meta: 'Aufstellung und Profile',
             },
             {
               key: 'cash-admin',

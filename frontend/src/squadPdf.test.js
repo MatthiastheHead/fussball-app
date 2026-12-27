@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSquadPdf } from './squadPdf.js';
 import { slots } from './squadUtils.js';
-const fixture = {opponent:'SG Beispiel',date:'2026-09-20',time:'10:00',location:'Sportplatz Werther',fieldPlayers:8,formation:'3-3-2',benchSize:3,captainId:'1',viceCaptainIds:['2','9'],lineup:[...slots('3-3-2').map((p,i)=>({...p,personId:String(i),name:`Spielerin ${i}`})),{personId:'9',name:'Gastspielerin',guest:true,role:'bench',position:'ST',x:50,y:50}]};
+const fixture = {opponent:'SG Beispiel',date:'2026-09-20',time:'10:00',location:'Sportplatz Werther',fieldPlayers:8,formation:'3-3-2',benchSize:3,captainId:'1',viceCaptainIds:['2','9'],lineup:[...slots('3-3-2').map((p,i)=>({...p,personId:String(i),name:`Spielerin ${i}`})),{personId:'9',name:'Spielerin neun',guest:true,role:'bench',position:'ST',x:50,y:50}]};
 const stamp={generatedBy:'Matthias',generatedAt:'2026-09-13T10:00:00Z'};
-test('PDF enthält Aufstellung, Ersatzbank, Gäste und Kapitäninnen auf getrennten Seiten',()=>{
+test('PDF enthält Aufstellung, Ersatzbank und Kapitäninnen auf getrennten Seiten',()=>{
  const doc=createSquadPdf(fixture,stamp),pdf=doc.output();assert.equal(doc.getNumberOfPages(),2);
  assert.ok(pdf.startsWith('%PDF-')); assert.ok(pdf.includes('/FontFile2')); 
 });

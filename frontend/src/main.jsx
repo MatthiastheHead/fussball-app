@@ -18,7 +18,7 @@ const normalizeRosterNavigation = () => {
       const description = button.querySelector('small')
       const meta = button.querySelector('em')
       if (title) title.textContent = 'Kaderverwaltung'
-      if (description) description.textContent = 'Spielerinnen, Gastspielerinnen, Trainer, Rückennummern und Positionen zentral verwalten.'
+      if (description) description.textContent = 'Spielerinnen, Trainer, Rückennummern und Positionen zentral verwalten.'
       if (meta) meta.textContent = 'Ein Kader für Training und Spiele'
     }
   })

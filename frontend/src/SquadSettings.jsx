@@ -129,14 +129,14 @@ export default function SquadSettings({ request, onProfileSaved }) {
 
     <div className="roster-summary">
       <div><strong>{teamPlayers.length}</strong><span>Teamspielerinnen</span></div>
-      <div><strong>{guests.length}</strong><span>Gastspielerinnen</span></div>
+      <div><strong>{guests.length}</strong><span>Weitere Spielerinnen</span></div>
       <div><strong>{trainers.length}</strong><span>Trainer</span></div>
       <div><strong>{activeCount}</strong><span>Aktiv im Kader</span></div>
     </div>
 
     <div className="roster-add-actions">
       <button className="btn-save-players" disabled={busy} onClick={() => setMemberDraft({ ...emptyMember, isTrainer: false })}>+ Spielerin</button>
-      <button className="btn-save-players" disabled={busy} onClick={() => setProfileDraft({ ...emptyProfile })}>+ Gastspielerin</button>
+      <button className="btn-save-players" disabled={busy} onClick={() => setProfileDraft({ ...emptyProfile })}>+ Weitere Spielerin</button>
       <button className="btn-edit" disabled={busy} onClick={() => setMemberDraft({ ...emptyMember, isTrainer: true })}>+ Trainer</button>
     </div>
 
@@ -169,7 +169,7 @@ export default function SquadSettings({ request, onProfileSaved }) {
       setNotice('Spielerinnenprofil gespeichert.');
       await onProfileSaved?.();
     }); }}>
-      <h3 className="app-person-label">{profileDraft.id && <PlayerAvatar player={roster.find(p => p.id === profileDraft.id) || profileDraft}/>}<span>{profileDraft.guest ? 'Gastspielerin bearbeiten' : 'Spielerinnenprofil bearbeiten'}</span></h3>
+      <h3 className="app-person-label">{profileDraft.id && <PlayerAvatar player={roster.find(p => p.id === profileDraft.id) || profileDraft}/>}<span>{'Spielerinnenprofil bearbeiten'}</span></h3>
       <label>Name<input required maxLength={100} value={profileDraft.name} disabled={busy || (!!profileDraft.playerId && !profileDraft.guest)} onChange={e => setProfileDraft({ ...profileDraft, name: e.target.value })} /></label>
       <label>Vollständiger Vor- und Nachname<input maxLength={100} value={profileDraft.fullName || ''} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, fullName: e.target.value })} /></label>
       <label>Geburtsdatum<input type="date" value={profileDraft.birthDate || ''} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, birthDate: e.target.value })} /></label>
@@ -179,7 +179,7 @@ export default function SquadSettings({ request, onProfileSaved }) {
       <fieldset><legend>Weitere Positionen</legend><div className="squad-position-options">{Object.entries(POSITIONS).map(([id, name]) => <label key={id}><input type="checkbox" checked={profileDraft.positions.includes(id)} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, positions: e.target.checked ? [...profileDraft.positions, id] : profileDraft.positions.filter(p => p !== id) })} />{id} · {name}</label>)}</div></fieldset>
       <label>Verein<input maxLength={100} value={profileDraft.club} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, club: e.target.value })} /></label>
       <label className="squad-wide">Notizen<textarea maxLength={1000} value={profileDraft.note} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, note: e.target.value })} /></label>
-      {profileDraft.guest && <label><input type="checkbox" checked={profileDraft.inactive} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, inactive: e.target.checked })} />Gastspielerin inaktiv</label>}
+      {profileDraft.guest && <label><input type="checkbox" checked={profileDraft.inactive} disabled={busy} onChange={e => setProfileDraft({ ...profileDraft, inactive: e.target.checked })} />Spielerin inaktiv</label>}
       <div className="task-toolbar squad-wide">
         <button className="btn-save-players" disabled={busy}>Profil speichern</button>
         <button type="button" className="btn-edit" disabled={busy} onClick={() => setProfileDraft(null)}>Abbrechen</button>
@@ -194,8 +194,8 @@ export default function SquadSettings({ request, onProfileSaved }) {
       </section>
 
       <section className="roster-section">
-        <div className="roster-section-title"><div><h3>Gastspielerinnen</h3><p>Temporäre Spielerinnen, die trotzdem in Training und Spielplanung genutzt werden können.</p></div><strong>{guests.length}</strong></div>
-        {guests.length ? <ul className="squad-profile-list">{guests.map(personRow)}</ul> : <p className="roster-empty">Keine Gastspielerinnen angelegt.</p>}
+        <div className="roster-section-title"><div><h3>Weitere Spielerinnen</h3><p>Zusätzliche Kaderprofile für Training und Spielplanung.</p></div><strong>{guests.length}</strong></div>
+        {guests.length ? <ul className="squad-profile-list">{guests.map(personRow)}</ul> : <p className="roster-empty">Keine weiteren Spielerinnen angelegt.</p>}
       </section>
 
       <section className="roster-section">

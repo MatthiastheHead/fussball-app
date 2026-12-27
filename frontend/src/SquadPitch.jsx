@@ -44,7 +44,7 @@ export default function SquadPitch({ draft, candidates, busy, onChange, onError,
       onPointerUp={pointerUp} onPointerCancel={() => { drag.current = null; setGhost(null); }} onLostPointerCapture={() => { drag.current = null; setGhost(null); }}
       onKeyDown={e => { if (e.key === 'Escape') { setSelected(''); return; } const delta = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[e.key]; if (delta && !bench) { e.preventDefault(); onChange(movePlayer(draft.lineup, p.personId, p.x + delta[0], p.y + delta[1])); } }}>
       <span className={`player-shirt${candidates.find(c => c.id === p.personId)?.photo ? " has-portrait" : ""}`}>{candidates.find(c => c.id === p.personId)?.photo ? <PlayerAvatar player={candidates.find(c=>c.id===p.personId)} className="pitch-avatar"/> : candidates.find(c => c.id === p.personId)?.number || p.position || '·'}{(draft.captainId === p.personId || draft.viceCaptainIds?.includes(p.personId)) && <b>{draft.captainId === p.personId ? 'C' : 'V'}</b>}</span>
-      <span className="player-name">{p.name}{p.guest ? ' · Gast' : ''}</span>
+      <span className="player-name">{p.name}</span>
     </button>;
   }
   return <div ref={root} className="squad-board">

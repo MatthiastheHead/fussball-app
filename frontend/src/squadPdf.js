@@ -64,7 +64,7 @@ export function createSquadPdf(game, { generatedBy, generatedAt, candidates = []
   const sorted = [...game.lineup].sort((a,b) => ['keeper','field','bench'].indexOf(a.role) - ['keeper','field','bench'].indexOf(b.role));
   autoTable(doc, { rowPageBreak: 'avoid', startY: 29, margin: { top: 20, left: 14, right: 14, bottom: 24 }, theme: 'grid',
     head: [['Foto', 'Spielerin', 'Bereich', 'Position', 'Funktion']],
-    body: sorted.map(p => ['', clean(p.name) + (p.guest ? ' (Gast)' : ''), {keeper:'Tor',field:'Feld',bench:'Ersatzbank'}[p.role], POSITIONS[p.position] || 'Offen', badge(p)]),
+    body: sorted.map(p => ['', clean(p.name), {keeper:'Tor',field:'Feld',bench:'Ersatzbank'}[p.role], POSITIONS[p.position] || 'Offen', badge(p)]),
     styles: { font: 'Squad', fontSize: 10, cellPadding: 2, overflow: 'linebreak', valign: 'middle' },
     bodyStyles: {minCellHeight:14}, headStyles: { fillColor: navy },
     columnStyles: {0:{cellWidth:18},1:{cellWidth:58},2:{cellWidth:28},3:{cellWidth:51},4:{cellWidth:27}},

@@ -3,7 +3,7 @@ const { validateReceipt, MAX_TOTAL } = require('./receiptUtils');
 const FORMAT = 'fussball-app-backup';
 const KEYS = ['players', 'trainings', 'checklists', 'settings', 'teamCash', 'tasks', 'receipts', 'squads'];
 const LIMIT = 64 * 1024 * 1024;
-const labels = { squads: 'Spielkader, Positionen und Gastspielerinnen', players: 'Spielerinnen und Trainer', trainings: 'Trainings', checklists: 'Checklisten', settings: 'Einstellungen', teamCash: 'Mannschaftskasse einschließlich Belegen', tasks: 'To-dos', receipts: 'Kassenbelege' };
+const labels = { squads: 'Spielkader und Positionen', players: 'Spielerinnen und Trainer', trainings: 'Trainings', checklists: 'Checklisten', settings: 'Einstellungen', teamCash: 'Mannschaftskasse einschließlich Belegen', tasks: 'To-dos', receipts: 'Kassenbelege' };
 const fail = message => { throw Object.assign(new Error(message), { status: 400 }); };
 const canonical = value => {
   if (Array.isArray(value)) return value.map(canonical);
@@ -111,7 +111,7 @@ function validateBackup(backup, selected, auth, models) {
             playerIds.add(p.playerId);
           } else {
             const name = p.name.trim().toLocaleLowerCase('de');
-            if (guestNames.has(name)) fail('Doppelte Gastspielerin.');
+            if (guestNames.has(name)) fail('Doppelte Spielerin.');
             guestNames.add(name);
           } if (!/^[a-f\d]{24}$/i.test(p._id || '') || profileIds.has(p._id)) fail('Ungültige Profil-ID.'); profileIds.add(p._id); }
         const gameIds = new Set();
