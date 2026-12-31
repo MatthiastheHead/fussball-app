@@ -4,6 +4,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const { randomBytes } = require('crypto');
+const { isAllowedOrigin, isPublicEndpoint, hasRosterAccess, normalizeAccount, clientIp, createRateLimiter, SECURITY_HEADERS } = require('./securityUtils');
 const { version } = require('./package.json');
 const revision = process.env.RENDER_GIT_COMMIT?.slice(0, 7) || 'local';
 
@@ -49,6 +50,12 @@ const MAX_RECOVERY_ATTEMPTS = 5;
 const sessions = new Map();
 const loginAttempts = new Map();
 const recoveryAttempts = new Map();
+const loginIpLimit = createRateLimiter(80, LOGIN_WINDOW_MS);
+const loginIdentityLimit = createRateLimiter(20, LOGIN_WINDOW_MS);
+const recoveryIpLimit = createRateLimiter(30, RECOVERY_WINDOW_MS);
+const recoveryIdentityLimit = createRateLimiter(10, RECOVERY_WINDOW_MS);
+// Nonexistent accounts follow the expensive password-verification path too.
+const DUMMY_HASH = 'scrypt$' + '0'.repeat(32) + '$' + '0'.repeat(128);
 
 const pruneSessions = () => {
   const now = Date.now();
@@ -59,7 +66,8 @@ const pruneSessions = () => {
 
 const getBearerToken = req => {
   const authorization = req.get('authorization') || '';
-  return authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+  const match = /^Bearer ([a-f0-9]{64})$/i.exec(authorization);
+  return match ? match[1] : '';
 };
 
 const requireSession = (req, res, next) => {
@@ -89,7 +97,7 @@ const requireMainAdmin = (req, res, next) =>
 
 const requireAccess = accessKey => (req, res, next) =>
   requireSession(req, res, () => {
-    if (!req.auth.isAdmin && req.auth.permissions?.[accessKey] === false) {
+    if (!ACCESS_KEYS.includes(accessKey) || (!req.auth.isAdmin && req.auth.permissions?.[accessKey] === false)) {
       return res.status(403).json({ error: 'Für diesen Bereich fehlt dir die Berechtigung.' });
     }
     next();
@@ -135,6 +143,7 @@ const isLoginBlocked = key => {
 const recordFailedLogin = key => {
   const current = loginAttempts.get(key);
   if (!current || Date.now() - current.startedAt > LOGIN_WINDOW_MS) {
+    if (!current && loginAttempts.size >= 20000) return;
     loginAttempts.set(key, { count: 1, startedAt: Date.now() });
     return;
   }
@@ -163,6 +172,7 @@ const isRecoveryBlocked = key => {
 const recordFailedRecovery = key => {
   const current = recoveryAttempts.get(key);
   if (!current || Date.now() - current.startedAt > RECOVERY_WINDOW_MS) {
+    if (!current && recoveryAttempts.size >= 20000) return;
     recoveryAttempts.set(key, { count: 1, startedAt: Date.now() });
     return;
   }
@@ -249,10 +259,21 @@ const app = express();
 // Render leitet die echte Client-IP über genau einen vorgeschalteten Proxy weiter.
 // Das ist wichtig, damit die Anmelde- und Wiederherstellungsbremse pro Gerät greift.
 app.set('trust proxy', 1);
-app.use(cors());
-
-// ⚙️ Body-Limit deutlich erhöht (Fix für HTTP 413)
-app.use('/backup', requireSession, express.json({ limit: '100mb' }));
+app.disable('x-powered-by');
+app.use((_req, res, next) => { res.set(SECURITY_HEADERS); next(); });
+app.use((req, res, next) => {
+  if (!isAllowedOrigin(req.get('origin') || undefined)) return res.status(403).json({ error: 'Unerlaubte Herkunft.' });
+  next();
+});
+app.use(cors({ origin: (origin, callback) => callback(null, isAllowedOrigin(origin)) }));
+// Reject private requests before parsing potentially large request bodies.
+app.use((req, res, next) => isPublicEndpoint(req.method, req.path) ? next() : requireSession(req, res, next));
+const smallJson = express.json({ limit: '16kb' });
+const smallForm = express.urlencoded({ limit: '16kb', extended: false });
+app.use((req, res, next) => isPublicEndpoint(req.method, req.path) ? smallJson(req, res, next) : next());
+app.use((req, res, next) => isPublicEndpoint(req.method, req.path) ? smallForm(req, res, next) : next());
+// Authenticated photo, receipt and backup requests retain their existing sizes.
+app.use('/backup', express.json({ limit: '100mb' }));
 app.use(express.json({ limit: '16mb' }));
 app.use(express.urlencoded({ limit: '16mb', extended: true }));
 
@@ -272,7 +293,7 @@ const sendHealth = (_req, res) => {
 app.get('/health', sendHealth);
 app.get('/__health', sendHealth);
 
-app.get('/__routes', (req, res) => {
+app.get('/__routes', requireMainAdmin, (req, res) => {
   const routes = (app._router?.stack || [])
     .filter(l => l.route)
     .map(l => {
@@ -301,6 +322,9 @@ app.post('/auth/login', async (req, res) => {
   }
 
   const attemptKey = loginAttemptKey(req, name);
+  if (!loginIpLimit.take(clientIp(req)) || !loginIdentityLimit.take(normalizeAccount(name))) {
+    return res.status(429).json({ error: 'Zu viele Anmeldeversuche. Bitte später erneut versuchen.' });
+  }
   pruneLoginAttempts();
   if (isLoginBlocked(attemptKey)) {
     return res.status(429).json({ error: 'Zu viele Anmeldeversuche. Bitte später erneut versuchen.' });
@@ -308,9 +332,8 @@ app.post('/auth/login', async (req, res) => {
 
   try {
     const user = await User.findOne({ name });
-    const passwordMatches = user
-      ? await verifyPassword(password, user.password)
-      : false;
+    if (!user || !isPasswordHash(user.password)) await verifyPassword(password, DUMMY_HASH);
+    const passwordMatches = user ? await verifyPassword(password, user.password) : false;
     if (!user || !passwordMatches) {
       recordFailedLogin(attemptKey);
       return res.status(401).json({ error: 'Falscher Benutzername oder Passwort.' });
@@ -323,6 +346,7 @@ app.post('/auth/login', async (req, res) => {
     }
 
     pruneSessions();
+    if (sessions.size >= 10000) return res.status(429).json({ error: 'Zu viele Sitzungen. Bitte später erneut versuchen.' });
     const token = randomBytes(32).toString('hex');
     sessions.set(token, {
       username: user.name,
@@ -544,6 +568,9 @@ const recoverPassword = async (req, res) => {
   }
 
   const attemptKey = recoveryAttemptKey(req, `password-reset:${username.toLowerCase()}`);
+  if (!recoveryIpLimit.take(clientIp(req)) || !recoveryIdentityLimit.take(normalizeAccount(username))) {
+    return res.status(429).json({ error: 'Zu viele Wiederherstellungsversuche. Bitte warte 15 Minuten.' });
+  }
   pruneRecoveryAttempts();
   if (isRecoveryBlocked(attemptKey)) {
     return res.status(429).json({
@@ -640,6 +667,9 @@ app.post('/auth/password-reset-requests', async (req, res) => {
   }
 
   const attemptKey = recoveryAttemptKey(req, `reset-request:${username.toLowerCase()}`);
+  if (!recoveryIpLimit.take(clientIp(req)) || !recoveryIdentityLimit.take(normalizeAccount(username))) {
+    return res.status(429).json({ error: 'Zu viele Anfragen. Bitte warte 15 Minuten.' });
+  }
   pruneRecoveryAttempts();
   if (isRecoveryBlocked(attemptKey)) {
     return res.status(429).json({ error: 'Zu viele Anfragen. Bitte warte 15 Minuten.' });
@@ -909,6 +939,7 @@ app.post('/users', requireAdmin, (_req, res) => {
 
 // ---- 5.2 Players ----
 app.get('/players', requireSession, async (req, res) => {
+  if (!hasRosterAccess(req.auth)) return res.status(403).json({ error: 'Dir fehlt die Freigabe zur Spielerliste.' });
   try {
     const [allPlayers, squad] = await Promise.all([
       Player.find().lean(),

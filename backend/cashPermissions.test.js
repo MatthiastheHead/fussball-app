@@ -18,8 +18,8 @@ test('Kassen-Middleware verlangt explizite Rechte, nicht nur die allgemeine Admi
     [{ cashPermissions: { canDelete: true, canViewDeleted: true } }, 'canViewDeleted', 200],
   ]) {
     context.sessions.clear();
-    if (session) context.sessions.set('test', { ...session, expiresAt: Date.now() + 60000 });
-    context.req = { get: () => 'Bearer test' };
+    if (session) context.sessions.set('a'.repeat(64), { ...session, expiresAt: Date.now() + 60000 });
+    context.req = { get: () => 'Bearer ' + 'a'.repeat(64) };
     context.res = { status(code) { this.code = code; return this; }, json() {} };
     context.permission = permission;
     vm.runInContext('requireCashPermission(permission)(req, res, () => { res.code = 200; })', context);

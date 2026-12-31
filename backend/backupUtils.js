@@ -1,5 +1,6 @@
 const { createHash } = require('crypto');
 const { validateReceipt, MAX_TOTAL } = require('./receiptUtils');
+const { hasRosterAccess } = require('./securityUtils');
 const FORMAT = 'fussball-app-backup';
 const KEYS = ['players', 'trainings', 'checklists', 'settings', 'teamCash', 'tasks', 'receipts', 'squads'];
 const LIMIT = 64 * 1024 * 1024;
@@ -16,7 +17,8 @@ const snapshotHash = data => digest(Object.fromEntries(Object.entries(data).map(
 function scopeFor(auth, importing = false) {
   const allowed = key => auth.isAdmin || auth.permissions?.[key] !== false;
   return KEYS.filter(key => {
-    if (key === 'players' || key === 'settings') return !importing || auth.isAdmin;
+    if (key === 'players') return hasRosterAccess(auth) && (!importing || auth.isAdmin);
+    if (key === 'settings') return !importing || auth.isAdmin;
     if (key === 'trainings') return allowed('training');
     if (key === 'checklists') return allowed('checklists');
     if (key === 'squads') return allowed('squads') && (!importing || auth.isAdmin);

@@ -8,7 +8,7 @@ const isAdminUser = (user, mainAdminName = 'Matthias') =>
   user?.name === mainAdminName || user?.isAdmin === true;
 
 const mayAccess = (user, accessKey, mainAdminName = 'Matthias') =>
-  isAdminUser(user, mainAdminName) || permissionsFor(user)[accessKey] !== false;
+  ACCESS_KEYS.includes(accessKey) && (isAdminUser(user, mainAdminName) || permissionsFor(user)[accessKey] !== false);
 
 const cashPermissionsFor = (user, mainAdminName = 'Matthias') => {
   const primary = user?.name === mainAdminName;

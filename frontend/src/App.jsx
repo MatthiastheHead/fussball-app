@@ -424,7 +424,7 @@ export default function App() {
     });
     const allowed = (key) => access?.isAdmin || access?.permissions?.[key] !== false;
     const [p, t, c, s] = await Promise.all([
-      request('players'),
+      ['training','checklists','teamGenerator','squads'].some(allowed) ? request('players') : [],
       allowed('training') ? request('trainings') : [],
       allowed('checklists') ? request('checklists') : [],
       request('settings'),

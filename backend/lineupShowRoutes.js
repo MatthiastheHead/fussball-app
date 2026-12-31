@@ -1,4 +1,5 @@
 const { randomBytes } = require('crypto');
+const { createRateLimiter, clientIp } = require('./securityUtils');
 const {fieldFor,keyFor,feedbackInput,feedbackFor,feedbackSummary}=require('./lineupTeamFeedback');
 const {MAX_MOOD_VOTES,moodPollId,moodVoterKey,moodSummary,moodSnapshot}=require('./lineupMood');
 const { defaultQuestions,grassQuestions,DEFAULT_HINT,DEFAULT_GRASS_HINT,matchEvent,digest,tokenHash,loginParts,trainerCredential,questions,snapshot,windowFields,state,publicStatus,publicAttempt,missingPhotoIds,withShowPhotos,eligibleShowPlayers,statistics,fail } = require('./lineupShowUtils');
@@ -10,6 +11,9 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
  const trainerList=async()=> (await Trainer.find({}).sort({name:1}).select('key name enabled').lean()).map(({key,name,enabled})=>({key,name,enabled}));
  const activeTrainer=(parts)=>Trainer.findOne({key:parts.key,enabled:true,digest:digest(secret,'lineup-trainer',parts.name,parts.year)}).select('key name').lean();
  const failures=new Map();
+ const identityLimit=createRateLimiter(8,15*60*1000);
+ const publicLimit=createRateLimiter(400,60*1000);
+ function limitPublic(req){if(!publicLimit.take(clientIp(req)))fail('Zu viele Anfragen. Bitte versuche es gleich noch einmal.',429);}
  function limit(req){
   const key=req.ip||'unknown',now=Date.now();
   for(const [k,v] of failures) if(v.end<now) failures.delete(k);
@@ -17,7 +21,8 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   if(row.count>=12||row.total>=40) fail('Zu viele Anmeldeversuche. Bitte warte einige Minuten.',429);
   row.total++;return row;
  }
- async function active(){
+ async function active(req){
+  limitPublic(req);
   const show=await latest();if(state(show)!=='open')fail('Die Mannschaftskader-Show ist nicht freigeschaltet.',403);return show;
  }
  async function attemptFor(req,show) {
@@ -55,7 +60,8 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   if(!row){if(moodLimits.size>=10000)fail('Bitte versuche es gleich noch einmal.',429);row={until:now+60000,count:0};moodLimits.set(key,row);}
   if(++row.count>120)fail('Bitte versuche es in einer Minute erneut.',429);
  }
- app.get(publicPath+'/status',wrap(async(_req,res)=>{
+ app.get(publicPath+'/status',wrap(async(req,res)=>{
+  limitPublic(req);
   const show=await latest(),result=publicStatus(show);
   res.json({...result,...(result.status==='scheduled'?{mood:moodSnapshot(secret,show)}:{})});
  }));
@@ -87,8 +93,9 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   fail('Abstimmung nicht mehr verfügbar. Bitte aktualisieren.',409);
  }));
  app.post(publicPath+'/login',wrap(async(req,res)=>{
-  const show=await active(), row=limit(req);
-  const parts=loginParts(req.body);
+  const row=limit(req),parts=loginParts(req.body);
+  if(parts&&!identityLimit.take(parts.key))fail('Zu viele Anmeldeversuche. Bitte warte einige Minuten.',429);
+  const show=await active(req);
   const eligible=parts?await currentAccess(show):[];
   const matches=parts?eligible.filter(p=>p.digest===digest(secret,show._id,parts.name,parts.year)):[];
   if(matches.length>1){row.count++;fail('Anmeldecode ist nicht eindeutig. Bitte den Trainer kontaktieren.',401);}
@@ -101,9 +108,9 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   if(String(current?._id)!==String(show._id)||state(current)!=='open'){await Attempt.deleteOne({_id:a._id});fail('Die Mannschaftskader-Show ist nicht mehr freigeschaltet.',403);}
   res.json({token,...publicAttempt(show,a)});
  }));
- app.post(publicPath+'/session',wrap(async(req,res)=>{const show=await active(),a=await attemptFor(req,show);res.json(await responseFor(show,a));}));
+ app.post(publicPath+'/session',wrap(async(req,res)=>{const show=await active(req),a=await attemptFor(req,show);res.json(await responseFor(show,a));}));
  app.post(publicPath+'/answer',wrap(async(req,res)=>{
-  const show=await active(),a=await attemptFor(req,show),{index,answer}=req.body||{};
+  const show=await active(req),a=await attemptFor(req,show),{index,answer}=req.body||{};
   if(!Number.isInteger(index)||index<0||index>=show.questions.length||!Number.isInteger(answer)||answer<0||answer>2)fail('Ungültige Antwort.');
   if(index<a.answers.length)return res.json(await responseFor(show,a));
   if(index!==a.answers.length)fail('Bitte die Fragen der Reihe nach beantworten.');
@@ -112,13 +119,13 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
   res.json(publicAttempt(show,saved));
  }));
  app.post(publicPath+'/reveal',wrap(async(req,res)=>{
-  const show=await active(),a=await attemptFor(req,show);
+  const show=await active(req),a=await attemptFor(req,show);
   if(a.answers.length!==show.questions.length)fail('Bitte zuerst alle sieben Fragen beantworten.');
   const saved=a.teamsShownAt||a.revealedAt?a:await Attempt.findOneAndUpdate({_id:a._id,teamsShownAt:{$exists:false}},{$set:{teamsShownAt:new Date()}},{new:true}).lean();
   res.json(await responseFor(show,saved||await Attempt.findById(a._id).lean()));
  }));
  app.post(publicPath+'/lineup',wrap(async(req,res)=>{
-  const show=await active(),a=await attemptFor(req,show);
+  const show=await active(req),a=await attemptFor(req,show);
   if(a.answers.length!==show.questions.length||!a.teamsShownAt&&!a.revealedAt)fail('Bitte zuerst die Teams enthüllen.');
   const saved=a.revealedAt?a:await Attempt.findOneAndUpdate({_id:a._id,revealedAt:{$exists:false}},{$set:{revealedAt:new Date()}},{new:true}).lean();
   res.json(await responseFor(show,saved||await Attempt.findById(a._id).lean()));
@@ -126,7 +133,7 @@ module.exports=function register({app,Show,Attempt,Trainer,Squad,Player,requireA
  // Feedback requires a valid session and actual team reveal. A player has one
  // entry per publication, even after re-login; no names or login codes are stored.
  function saveFeedback(kind){return wrap(async(req,res)=>{
-  const show=await active(),a=await attemptFor(req,show);
+  const show=await active(req),a=await attemptFor(req,show);
   const seen=kind==='lineup'?!!a.revealedAt:!!(a.teamsShownAt||a.revealedAt);
   if(a.answers.length!==show.questions.length||!seen)fail(kind==='lineup'?'Bitte zuerst die Startaufstellung ansehen.':'Bitte zuerst die Teams ansehen.',403);
   const fields=feedbackInput(req.body,a.trainer),key=keyFor(secret,show,a,kind),field=fieldFor(kind),now=new Date();

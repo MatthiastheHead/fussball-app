@@ -131,7 +131,7 @@ test('Admin-Middleware sperrt normale und unangemeldete Benutzer', () => {
   vm.createContext(context);
   vm.runInContext(server.slice(server.indexOf('const pruneSessions ='), server.indexOf('const requireMainAdmin =')), context);
   for (const [token, session, expected] of [
-    ['', null, 401], ['trainer', { isAdmin: false }, 403], ['admin', { isAdmin: true }, 200],
+    ['', null, 401], ['a'.repeat(64), { isAdmin: false }, 403], ['b'.repeat(64), { isAdmin: true }, 200],
   ]) {
     if (session) context.sessions.set(token, { ...session, expiresAt: Date.now() + 60000 });
     context.req = { get: () => `Bearer ${token}` };
